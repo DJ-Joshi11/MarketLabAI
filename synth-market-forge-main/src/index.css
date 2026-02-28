@@ -1,0 +1,87 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 225 30% 6%;
+    --foreground: 210 40% 93%;
+    --card: 225 25% 9%;
+    --card-foreground: 210 40% 93%;
+    --popover: 225 25% 9%;
+    --popover-foreground: 210 40% 93%;
+    --primary: 200 100% 55%;
+    --primary-foreground: 225 30% 4%;
+    --secondary: 270 80% 62%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 225 20% 14%;
+    --muted-foreground: 215 20% 55%;
+    --accent: 155 70% 45%;
+    --accent-foreground: 155 10% 98%;
+    --destructive: 0 80% 55%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 225 15% 16%;
+    --input: 225 15% 16%;
+    --ring: 200 100% 55%;
+    --radius: 1rem;
+    --sidebar-background: 225 25% 7%;
+    --sidebar-foreground: 210 40% 80%;
+    --sidebar-primary: 200 100% 55%;
+    --sidebar-primary-foreground: 225 30% 4%;
+    --sidebar-accent: 225 20% 12%;
+    --sidebar-accent-foreground: 210 40% 93%;
+    --sidebar-border: 225 15% 14%;
+    --sidebar-ring: 200 100% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', sans-serif;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Space Grotesk', sans-serif;
+  }
+}
+
+@layer utilities {
+  .glass {
+    @apply bg-card/60 backdrop-blur-xl border border-border/50;
+    box-shadow: 0 0 30px -10px hsl(200 100% 55% / 0.08);
+  }
+  .glass-strong {
+    @apply bg-card/80 backdrop-blur-2xl border border-border/60;
+    box-shadow: 0 0 40px -10px hsl(200 100% 55% / 0.12);
+  }
+  .glow-blue {
+    box-shadow: 0 0 30px -5px hsl(200 100% 55% / 0.3),
+                0 0 60px -15px hsl(200 100% 55% / 0.15);
+  }
+  .glow-purple {
+    box-shadow: 0 0 30px -5px hsl(270 80% 62% / 0.3),
+                0 0 60px -15px hsl(270 80% 62% / 0.15);
+  }
+  .glow-green {
+    box-shadow: 0 0 30px -5px hsl(155 70% 45% / 0.3);
+  }
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(135deg, hsl(200 100% 55%), hsl(270 80% 62%));
+  }
+  .bg-gradient-hero {
+    background: linear-gradient(135deg, hsl(225 30% 6%) 0%, hsl(225 35% 10%) 50%, hsl(225 30% 6%) 100%);
+  }
+  .bg-gradient-card {
+    background: linear-gradient(145deg, hsl(225 25% 10%) 0%, hsl(225 25% 7%) 100%);
+  }
+  .network-bg {
+    background-image: 
+      radial-gradient(circle at 20% 30%, hsl(200 100% 55% / 0.04) 0%, transparent 50%),
+      radial-gradient(circle at 80% 70%, hsl(270 80% 62% / 0.04) 0%, transparent 50%),
+      radial-gradient(circle at 50% 50%, hsl(155 70% 45% / 0.02) 0%, transparent 50%);
+  }
+}
