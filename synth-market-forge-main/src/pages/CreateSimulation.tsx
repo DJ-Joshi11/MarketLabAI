@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider"
 import { Package, Globe, Megaphone, Swords, Settings2, Zap, ArrowLeft, ArrowRight, Check } from "lucide-react"
 import { useNavigate } from "react-router-dom"
+import { useSimulationResult } from "@/context/SimulationResultContext"
 
 const steps = [
   { id: 1, title: "Product", icon: Package },
@@ -43,6 +44,7 @@ const CreateSimulation = () => {
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const { setLastRun } = useSimulationResult()
 
   const [config, setConfig] = useState({
     productName: "",
@@ -73,15 +75,15 @@ const CreateSimulation = () => {
       })
       const data = await response.json()
       if (data.success) {
-        navigate("/results", {
-          state: {
-            results: data.results,
-            marketConfig: data.marketConfig,
-            productSignals: data.productSignals,
-            strategicSummary: data.strategicSummary,
-            config
-          }
-        })
+        const payload = {
+          results: data.results,
+          config,
+          marketConfig: data.marketConfig,
+          productSignals: data.productSignals,
+          strategicSummary: data.strategicSummary
+        }
+        setLastRun(payload)
+        navigate("/results", { state: payload })
       } else {
         alert("Simulation failed. Please try again.")
       }

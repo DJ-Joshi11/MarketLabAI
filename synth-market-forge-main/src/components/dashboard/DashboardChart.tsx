@@ -17,34 +17,45 @@ const data = [
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload) return null;
+  const isAdoption = payload[0]?.name === "Adoption";
   return (
     <div className="glass-strong rounded-md p-3 text-xs">
       <p className="font-semibold mb-1">{label}</p>
       {payload.map((p: any, i: number) => (
         <p key={i} style={{ color: p.color }}>
-          {p.name}: {p.value}{p.name === "Adoption" ? "%" : "K"}
+          {p.name}: {isAdoption ? `${p.value}%` : (p.value >= 1000 ? `$${(p.value / 1000).toFixed(1)}K` : `$${p.value}`)}
         </p>
       ))}
     </div>
   );
 };
 
-interface DashboardChartProps {
-  type: "adoption" | "revenue";
+interface ChartDataPoint {
+  month: string;
+  adoption?: number;
+  revenue?: number;
 }
 
-const DashboardChart = ({ type }: DashboardChartProps) => {
+interface DashboardChartProps {
+  type: "adoption" | "revenue";
+  /** When provided, overrides default mock data (e.g. from simulation results). */
+  data?: ChartDataPoint[];
+}
+
+const DashboardChart = ({ type, data: dataProp }: DashboardChartProps) => {
   const isAdoption = type === "adoption";
   const dataKey = isAdoption ? "adoption" : "revenue";
   const color = isAdoption ? "hsl(200, 100%, 55%)" : "hsl(155, 70%, 45%)";
   const title = isAdoption ? "Adoption Curve" : "Revenue Projection";
-  const suffix = isAdoption ? "%" : "K";
+  const suffix = isAdoption ? "%" : "";
+
+  const chartData = dataProp && dataProp.length > 0 ? dataProp : data;
 
   return (
     <div className="glass rounded-lg p-5">
       <h3 className="font-display text-sm font-semibold mb-4">{title}</h3>
       <ResponsiveContainer width="100%" height={240}>
-        <AreaChart data={data}>
+        <AreaChart data={chartData}>
           <defs>
             <linearGradient id={`grad-${type}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={color} stopOpacity={0.3} />
@@ -53,7 +64,7 @@ const DashboardChart = ({ type }: DashboardChartProps) => {
           </defs>
           <CartesianGrid stroke="hsl(225, 15%, 14%)" strokeDasharray="3 3" />
           <XAxis dataKey="month" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 11 }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}${suffix}`} />
+          <YAxis tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => isAdoption ? `${v}%` : (v >= 1000 ? `${(v / 1000).toFixed(0)}K` : `$${v}`)} />
           <Tooltip content={<CustomTooltip />} />
           <Area
             type="monotone"

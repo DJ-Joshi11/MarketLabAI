@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useSimulationResult } from "@/context/SimulationResultContext"
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, LineChart, Line, Legend, BarChart, Bar
@@ -31,16 +32,18 @@ const MiniChart = ({ data, color, title, suffix }: { data: any[]; color: string;
 const SimulationResults = () => {
   const location = useLocation()
   const navigate = useNavigate()
-  const { results, marketConfig, productSignals, config, strategicSummary } = location.state || {}
+  const { lastRun } = useSimulationResult()
+  const state = location.state || (lastRun ? { results: lastRun.results, marketConfig: lastRun.marketConfig, productSignals: lastRun.productSignals, strategicSummary: lastRun.strategicSummary, config: lastRun.config } : null)
+  const { results, marketConfig, productSignals, config, strategicSummary } = state || {}
   const [showUnitEcon, setShowUnitEcon] = useState(false)
   const [unitEconData, setUnitEconData] = useState<string | null>(null)
   const [loadingUnitEcon, setLoadingUnitEcon] = useState(false)
 
-  if (!results) {
+  if (!results || !config) {
     return (
       <div className="flex flex-col items-center justify-center h-96 space-y-4">
         <p className="text-muted-foreground">No simulation results found.</p>
-        <Button onClick={() => navigate("/create")}>Run a Simulation</Button>
+        <Button onClick={() => navigate("/create-simulation")}>Run a Simulation</Button>
       </div>
     )
   }
