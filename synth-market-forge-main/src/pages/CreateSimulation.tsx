@@ -412,49 +412,17 @@ const CreateSimulation = () => {
     if (text.trim().length < 20) return
     setForm(p => ({ ...p, demographicLoading: true }))
     try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+      const res = await fetch("http://localhost:3001/api/analyze-demographic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 1000,
-          messages: [{
-            role: "user",
-            content: `You are a consumer psychology and market research expert. Perform a deep analysis of this target demographic for a startup simulation.
-
-Product: "${form.productName || "not yet specified"}"
-Category: "${form.category || "not yet specified"}"
-Demographic description: "${text}"
-
-Extract detailed consumer intelligence. Think deeply about:
-- Their actual buying psychology for products in this category
-- What price range feels "normal" vs "premium" vs "too expensive" to them
-- How they discover new products (social, word-of-mouth, search, etc.)
-- How long it takes them to decide and commit to a purchase
-- What makes them trust or distrust a new brand
-- The social structure of their peer group and how purchases spread
-- Their existing alternatives and switching cost psychology
-
-Return ONLY this JSON (no markdown, no extra text):
-{
-  "psychographicProfile": "<2 sentences: core values, lifestyle markers, aspirations>",
-  "priceAnchoring": "<1-2 sentences: what price range feels normal/premium/expensive to them, with actual numbers if possible>",
-  "switchingFriction": "<1 sentence: how hard is it to change their current behaviour or product>",
-  "digitalMaturity": "<1 sentence: online behaviour, trust in digital purchases, preferred platforms>",
-  "inferredIncomeRange": "<specific annual income range e.g. '₹12–30 LPA' or '$40k–$85k'>",
-  "socialDynamics": "<1 sentence: how word-of-mouth spreads in this group, influencer trust>",
-  "keyBuyingTriggers": ["<trigger 1>", "<trigger 2>", "<trigger 3>"],
-  "keyRejectionReasons": ["<reason 1>", "<reason 2>", "<reason 3>"],
-  "summary": "<2-sentence synthesis of the most important things a product founder must understand about this buyer>"
-}`
-          }]
+          targetDemographic: text,
+          productName: form.productName,
+          category: form.category,
         })
       })
-      const data = await res.json()
-      const text2 = data.content?.[0]?.text ?? "{}"
-      const match = text2.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
-      if (match) {
-        const intel = JSON.parse(match[0]) as DemographicIntel
+      const intel = await res.json() as DemographicIntel
+      if (intel?.summary) {
         setForm(p => ({ ...p, demographicIntel: intel, demographicLoading: false }))
       } else {
         setForm(p => ({ ...p, demographicLoading: false }))
@@ -491,6 +459,7 @@ Return ONLY this JSON (no markdown, no extra text):
         : `Demographic: ${form.targetDemographic}`
 
       // Call B — existing backend endpoint
+      // Call C — model feature extraction (backend proxy, no CORS)
       const [backendRes, featureRes] = await Promise.all([
         fetch("http://localhost:3001/api/analyze-business-model", {
           method: "POST",
@@ -505,54 +474,24 @@ Return ONLY this JSON (no markdown, no extra text):
             incomeSegment: form.incomeSegment,
           }),
         }),
-        // Call C — Anthropic feature extraction
-        fetch("https://api.anthropic.com/v1/messages", {
+        fetch("http://localhost:3001/api/analyze-model-features", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "claude-sonnet-4-20250514",
-            max_tokens: 1000,
-            messages: [{
-              role: "user",
-              content: `You are a business model analyst. Analyse this startup's model combination and extract key features.
-
-Product: "${form.productName}" — ${form.productDescription}
-Category: ${form.category}
-${demoSummary}
-Business Models Selected: ${form.businessModels.join(", ")}
-Pricing Description: "${form.businessModelDescription || "Not provided"}"
-
-Your tasks:
-1. Extract 5–8 specific, non-generic insights about WHAT you understood about this model combination (e.g. "₹299/month SaaS with 14-day trial implies a 3-5% trial-to-paid conversion benchmark")
-2. Determine the MINIMUM distinct simulations needed — consolidate overlapping models (SaaS+D2C=1, B2B+D2C=2, B2B alone=1, Restaurant+D2C=2)
-3. Decide if income segment input is needed FROM the user:
-   - true: D2C, Restaurant, Subscription_Box, Offline_Retail (buyer income matters)
-   - false: B2B, Franchise, Marketplace (derive it yourself — e.g. B2B → "Business Decision-Maker")
-4. If not needed, derive the income segment label yourself
-5. Write a 1-sentence rationale for the simulation count decision
-6. Note the biggest market risk for this combo in this demographic
-
-Return ONLY this JSON, no markdown:
-{
-  "keyFeatures": ["<specific insight 1>", "<specific insight 2>", ...],
-  "simulationCount": <integer 1–3>,
-  "simulationRationale": "<1 sentence>",
-  "needsIncomeInput": <boolean>,
-  "incomeInputReason": "<why the user needs to select income, or null>",
-  "derivedIncomeSegment": "<income segment label if needsIncomeInput=false, else null>",
-  "priceInsight": "<1 sentence about the pricing structure>",
-  "mainRisk": "<1 sentence about the biggest market risk>"
-}`
-            }]
+            productName: form.productName,
+            productDescription: form.productDescription,
+            category: form.category,
+            businessModels: form.businessModels,
+            businessModelDescription: form.businessModelDescription,
+            targetDemographic: form.targetDemographic,
+            demographicIntel: form.demographicIntel,
+            incomeSegment: form.incomeSegment,
           }),
-        })
+        }),
       ])
 
       const backendData = await backendRes.json()
-      const featureData = await featureRes.json()
-      const featureText = featureData.content?.[0]?.text ?? "{}"
-      const featureMatch = featureText.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
-      const featureJson = featureMatch ? JSON.parse(featureMatch[0]) : {}
+      const featureJson = await featureRes.json()
 
       const result: AnalysisResult = {
         confirmedModels: backendData.analysis?.confirmedModels ?? backendData.confirmedModels ?? form.businessModels,
@@ -673,49 +612,21 @@ Return ONLY this JSON, no markdown:
         ? `Demographic: ${form.targetDemographic}. ${form.demographicIntel.psychographicProfile} Income range: ${form.demographicIntel.inferredIncomeRange}. Price anchoring: ${form.demographicIntel.priceAnchoring}.`
         : `Demographic: ${form.targetDemographic}`
 
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+      const res = await fetch("http://localhost:3001/api/analyze-competitors", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 900,
-          messages: [{
-            role: "user",
-            content: `You are a competitive intelligence analyst. Research the REAL competitive landscape for this startup.
-
-Product: "${form.productName}" — ${form.productDescription}
-Category: ${form.category}
-Business Model(s): ${form.businessModels.join(", ")}
-${enrichedContext}
-Income Segment: ${form.incomeSegment}
-What buyers currently use: "${currentSol}"
-
-Find 4–6 REAL, SPECIFIC companies that compete for the same buyer:
-- Match the geography (local or regionally relevant companies first)
-- Match the price tier appropriate for the income segment
-- Match the same or adjacent product category
-- Size match: compare startups to startups, enterprise to enterprise
-
-For each competitor, provide real company name, realistic pricing for THIS geography and income segment, and a specific reason they compete for the SAME buyer.
-
-Return ONLY this JSON, no markdown:
-{
-  "competitors": [
-    {
-      "name": "<real company name>",
-      "size": "<startup|SMB|mid-market|large|enterprise>",
-      "pricing": "<actual pricing for this market e.g. '₹299/mo', '$49 one-time', 'Free + ₹999 premium'>",
-      "matchReason": "<1 specific sentence: why they compete for this exact buyer>"
-    }
-  ]
-}`
-          }]
+          productName: form.productName,
+          productDescription: form.productDescription,
+          category: form.category,
+          businessModels: form.businessModels,
+          targetDemographic: form.targetDemographic,
+          demographicIntel: form.demographicIntel,
+          incomeSegment: form.incomeSegment,
+          currentSolution: currentSol,
         })
       })
-      const data = await res.json()
-      const text = data.content?.[0]?.text ?? "{}"
-      const match = text.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
-      const json = match ? JSON.parse(match[0]) : {}
+      const json = await res.json()
       setForm(p => ({ ...p, competitorAnalysis: json.competitors ?? [], competitorLoading: false }))
     } catch {
       setForm(p => ({ ...p, competitorLoading: false }))

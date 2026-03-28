@@ -1,6 +1,53 @@
 import { BusinessModelDetail, BusinessModelType } from "./marketSegmentConfig"
 
 // ─────────────────────────────────────────────────────────────────────────────
+// CURRENCY DETECTION — derives symbol + code from geography
+// ─────────────────────────────────────────────────────────────────────────────
+function detectCurrencyLocal(geography: string): { symbol: string; code: string; name: string } {
+  const g = (geography ?? "").toLowerCase()
+  if (g.includes("india") || g.includes("bangalore") || g.includes("bengaluru") ||
+      g.includes("mumbai") || g.includes("delhi") || g.includes("chennai") ||
+      g.includes("hyderabad") || g.includes("pune") || g.includes("kolkata"))
+    return { symbol: "₹", code: "INR", name: "Indian Rupees" }
+  if (g.includes("uk") || g.includes("united kingdom") || g.includes("london") ||
+      g.includes("britain") || g.includes("england"))
+    return { symbol: "£", code: "GBP", name: "British Pounds" }
+  if (g.includes("europe") || g.includes("germany") || g.includes("france") ||
+      g.includes("spain") || g.includes("italy") || g.includes("netherlands") ||
+      g.includes("berlin") || g.includes("paris") || g.includes("amsterdam"))
+    return { symbol: "€", code: "EUR", name: "Euros" }
+  if (g.includes("australia") || g.includes("sydney") || g.includes("melbourne"))
+    return { symbol: "A$", code: "AUD", name: "Australian Dollars" }
+  if (g.includes("canada") || g.includes("toronto") || g.includes("vancouver"))
+    return { symbol: "C$", code: "CAD", name: "Canadian Dollars" }
+  if (g.includes("singapore")) return { symbol: "S$", code: "SGD", name: "Singapore Dollars" }
+  if (g.includes("japan") || g.includes("tokyo")) return { symbol: "¥", code: "JPY", name: "Japanese Yen" }
+  if (g.includes("uae") || g.includes("dubai") || g.includes("abu dhabi"))
+    return { symbol: "AED", code: "AED", name: "UAE Dirhams" }
+  return { symbol: "$", code: "USD", name: "US Dollars" }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SaaS MONTHLY PRICE NORMALISER
+// The user may have entered an annual price (e.g. ₹18,000/year).
+// For SaaS the MRR loop uses pricePerUnit as MONTHLY charge per subscriber.
+// If the LLM returns a large annual-looking number, divide by 12.
+// Heuristic: if resolved price is > 5× the monthly hint AND hint looks annual, normalise.
+// ─────────────────────────────────────────────────────────────────────────────
+function normaliseSaaSMonthlyPrice(resolvedPrice: number, priceHint: number, userDescription: string): number {
+  const desc = userDescription.toLowerCase()
+  const looksAnnual = desc.includes("/year") || desc.includes("per year") ||
+    desc.includes("annual") || desc.includes("yearly") || desc.includes("/yr")
+  if (looksAnnual && resolvedPrice > priceHint * 3) {
+    // LLM likely returned annual value — convert to monthly
+    const monthly = Math.round(resolvedPrice / 12)
+    console.log("[BusinessModelInferrer] SaaS: detected annual price, converting to monthly:", resolvedPrice, "->", monthly)
+    return monthly
+  }
+  return resolvedPrice
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // BUSINESS MODEL INFERRER
 //
 // Takes the user's free-text business model description and the model types
@@ -25,13 +72,16 @@ async function callLLM(prompt: string, maxTokens: number = 1200): Promise<string
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+      model: "meta-llama/Llama-3.1-8B-Instruct",
       messages: [{ role: "user", content: prompt }],
       max_tokens: maxTokens,
       temperature: 0.1
     })
   })
   const data = await response.json()
+  if (!response.ok || data?.error) {
+    throw new Error(`HF chat error: ${data?.error ?? response.status}`)
+  }
   return data.choices?.[0]?.message?.content ?? ""
 }
 
@@ -229,7 +279,7 @@ Return ONLY this JSON, no markdown:
   "requiresAgeTargeting": <true only if the product targets a specific consumer age group like teens, seniors, young adults>,
   "ageTargetingModels": [<which of the confirmedModels need age data — empty array if none>],
   "ageTargetingReason": "<why age matters for this product, or null>",
-  "perModelPriceHints": {<modelType>: <realistic price number for that model in ${geography}>},
+  "perModelPriceHints": {<modelType>: <realistic price number in LOCAL CURRENCY for that model in ${geography} — use the local currency values, NOT USD conversions>},
   "analysisNarrative": "<2 sentences describing what the simulation will model>"
 }`
 
@@ -320,10 +370,18 @@ export async function inferBusinessModelDetails(
     const price = priceHints[modelType] || MODEL_PRICE_DEFAULTS_OUTER[modelType] || 49
     const modelSpecificFields = getModelSpecificPromptFields(modelType)
 
+    const currency = detectCurrencyLocal(geography)
+    const currencyNote = `All prices MUST be in ${currency.name} (${currency.symbol}). Do NOT convert to USD. Return raw local currency numbers only.`
+    const saasMonthlyNote = modelType === "SaaS"
+      ? `CRITICAL FOR SaaS: pricePerUnit MUST be the MONTHLY recurring charge per subscriber/license. If the product is priced annually (e.g. ${currency.symbol}18,000/year), divide by 12 to get the monthly figure (${currency.symbol}1,500/month). The MRR engine uses this as monthly revenue per active subscriber.`
+      : ""
+
     const prompt = `You are a business model analyst with deep expertise in ${geography} markets.
 
 The user is building a "${productName}" — ${productDescription}
-Price point: $${price}
+Price point: ${currency.symbol}${price} (${currency.name})
+${currencyNote}
+${saasMonthlyNote}
 Geography: ${geography}
 Income Segment: ${incomeSegment}
 Business Model Type: ${modelType}
@@ -336,11 +394,12 @@ Think carefully about real-world benchmarks for ${modelType} businesses in ${geo
 
 ${modelSpecificFields}
 
-Return ONLY valid JSON. No explanation. No markdown. Every number must be a realistic estimate grounded in how ${modelType} businesses actually operate in ${geography}:
+Return ONLY valid JSON. No explanation. No markdown. Every number must be a realistic estimate grounded in how ${modelType} businesses actually operate in ${geography}.
+IMPORTANT: All monetary values must be in ${currency.name} (${currency.symbol}). Do NOT use USD.
 {
   "primaryRevenueUnit": "<how revenue is generated per customer e.g. per sale, per seat/month, per cover, % GMV>",
-  "pricePerUnit": <the realistic price per revenue unit — may differ from $${price} if the structure warrants it>,
-  "pricingStructure": "<plain english description of the pricing e.g. flat $49/mo, tiered $29/$79/$199>",
+  "pricePerUnit": <${modelType === "SaaS" ? "MONTHLY charge per subscriber in " + currency.name + " — annual price divided by 12" : "price per unit in " + currency.name}>,
+  "pricingStructure": "<plain english description of the pricing using ${currency.symbol} e.g. flat ${currency.symbol}1,500/mo, tiered ${currency.symbol}999/${currency.symbol}2,999/${currency.symbol}9,999>",
   "revenueMultiplier": <how many revenue units per converted customer per month — e.g. restaurant customer visits 3x/mo = 3>,
   "salesCycleMonths": <months from awareness to first purchase — 0.5 for impulse, 1-2 for considered, 3-6 for B2B SMB, 6-18 for enterprise>,
   "churnRateMonthly": <0 to 1: monthly fraction of customers who stop — 0 for one-time, 0.03-0.08 for SaaS, 0.05-0.15 for subscriptions>,
@@ -384,7 +443,21 @@ Return ONLY valid JSON. No explanation. No markdown. Every number must be a real
         return priceDefault
       }
 
-      const resolvedPrice = parsePrice(parsed.pricePerUnit)
+      let resolvedPrice = parsePrice(parsed.pricePerUnit)
+
+      // PRICE SANITY CLAMP: prevent LLM hallucinations like $150,000/month SaaS
+      // Max allowed = 20× the hint price. Anything higher is almost certainly
+      // a currency confusion or annual/monthly unit error.
+      const maxAllowed = priceDefault * 20
+      if (resolvedPrice > maxAllowed) {
+        console.log("[BusinessModelInferrer] " + modelType + ": price " + resolvedPrice + " exceeds 20x hint (" + priceDefault + "), clamping to " + maxAllowed)
+        resolvedPrice = priceDefault
+      }
+
+      // SaaS: if description mentions annual pricing, normalise to monthly
+      if (modelType === "SaaS") {
+        resolvedPrice = normaliseSaaSMonthlyPrice(resolvedPrice, priceDefault, userDescription)
+      }
 
       const detail: BusinessModelDetail = {
         modelType,
@@ -430,6 +503,26 @@ Return ONLY valid JSON. No explanation. No markdown. Every number must be a real
       console.log(`[BusinessModelInferrer] ${modelType} failed, using fallback:`, err)
       const priceDefault2 = priceHints[modelType] || MODEL_PRICE_DEFAULTS_OUTER[modelType] || 49
       results.push(fallbackForModelType(modelType, priceDefault2))
+    }
+  }
+
+  // ── CROSS-MODEL PRICE CONSISTENCY ────────────────────────────────────────
+  // When multiple models represent the SAME product, their prices should not
+  // differ by more than 5x. If they do, use the median price across all models.
+  if (results.length > 1) {
+    const prices = results.map(r => r.pricePerUnit).sort((a, b) => a - b)
+    const maxPrice = prices[prices.length - 1]
+    const minPrice = prices[0]
+    if (maxPrice / Math.max(minPrice, 0.01) > 5) {
+      // Use median
+      const medianPrice = prices[Math.floor(prices.length / 2)]
+      console.log("[BusinessModelInferrer] Cross-model price inconsistency detected (min=" + minPrice + " max=" + maxPrice + "), normalising to median=" + medianPrice)
+      for (const r of results) {
+        // Only adjust the outlier, not all models
+        if (r.pricePerUnit > medianPrice * 5 || r.pricePerUnit < medianPrice / 5) {
+          r.pricePerUnit = medianPrice
+        }
+      }
     }
   }
 

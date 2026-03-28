@@ -63,7 +63,7 @@ Return ONLY this JSON:
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+          model: "meta-llama/Llama-3.1-8B-Instruct",
           messages: [{ role: "user", content: prompt }],
           max_tokens: 400,
           temperature: 0.1
@@ -72,6 +72,9 @@ Return ONLY this JSON:
     )
 
     const data = await response.json()
+    if (!response.ok || data?.error) {
+      throw new Error(`HF chat error: ${data?.error ?? response.status}`)
+    }
     const rawText = data.choices?.[0]?.message?.content ?? ""
     console.log("Marketing benchmarks raw:", rawText)
 
@@ -81,10 +84,22 @@ Return ONLY this JSON:
     const parsed = JSON.parse(jsonMatch[0]) as MarketingBenchmarks
 
     // Safety clamps
-    parsed.channelResponseRate = Math.min(Math.max(parsed.channelResponseRate, 0.01), 0.30)  // slightly higher cap for multi-channel
+    parsed.channelResponseRate = Math.min(Math.max(parsed.channelResponseRate, 0.01), 0.30)
     parsed.brandAwarenessMultiplier = Math.min(Math.max(parsed.brandAwarenessMultiplier, 0.2), 1.0)
-    parsed.organicReachMultiplier = Math.min(Math.max(parsed.organicReachMultiplier, 1.0), 3.5)  // higher cap for multi-channel
-    parsed.monthlyReachPerDollar = Math.min(Math.max(parsed.monthlyReachPerDollar, 0.1), 500)
+    parsed.organicReachMultiplier = Math.min(Math.max(parsed.organicReachMultiplier, 1.0), 3.5)
+    // monthlyReachPerDollar: realistic clamp by channel type
+    // B2B LinkedIn/cold email: 1-10 unique decision-makers per dollar
+    // B2C Social: 20-100 people per dollar
+    // FMCG/mass market: up to 500 per dollar
+    // The LLM returned 500 for B2B LinkedIn — completely wrong (it costs $5-15 CPC)
+    const isB2BChannel = channels.some(ch =>
+      ch.toLowerCase().includes("linkedin") ||
+      ch.toLowerCase().includes("cold") ||
+      ch.toLowerCase().includes("email") ||
+      ch.toLowerCase().includes("outreach")
+    )
+    const reachCap = isB2BChannel ? 15 : 200
+    parsed.monthlyReachPerDollar = Math.min(Math.max(parsed.monthlyReachPerDollar, 0.1), reachCap)
 
     parsed.channelsAnalyzed = channels
     parsed.isMultiChannel = isMultiChannel

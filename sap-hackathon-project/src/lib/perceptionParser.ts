@@ -41,7 +41,7 @@ Return ONLY this JSON:
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+          model: "meta-llama/Llama-3.1-8B-Instruct",
           messages: [{ role: "user", content: prompt }],
           max_tokens: 200,
           temperature: 0
@@ -50,6 +50,9 @@ Return ONLY this JSON:
     )
 
     const data = await response.json()
+    if (!response.ok || data?.error) {
+      throw new Error(`HF chat error: ${data?.error ?? response.status}`)
+    }
     console.log("HF productSignals raw response:", JSON.stringify(data))
     const rawText = data.choices?.[0]?.message?.content ?? ""
     console.log("HF productSignals text:", rawText)
@@ -537,7 +540,7 @@ Write EXACTLY these 5 sections, separated by blank lines. Each section 3–5 sen
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+          model: "meta-llama/Llama-3.1-8B-Instruct",
           messages: [{ role: "user", content: prompt }],
           max_tokens: 1200,
           temperature: 0.35

@@ -126,7 +126,7 @@ Return ONLY this JSON — no explanation, no markdown:
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+        model: "meta-llama/Llama-3.1-8B-Instruct",
         messages: [{ role: "user", content: prompt }],
         max_tokens: 1200,
         temperature: 0.2
@@ -134,6 +134,9 @@ Return ONLY this JSON — no explanation, no markdown:
     })
 
     const data = await response.json()
+    if (!response.ok || data?.error) {
+      throw new Error(`HF chat error: ${data?.error ?? response.status}`)
+    }
     const rawText = data.choices?.[0]?.message?.content ?? ""
     console.log(`[ArchetypeEngine] ${modelType}/${config.category} raw:`, rawText.slice(0, 200))
 
@@ -160,8 +163,13 @@ Return ONLY this JSON — no explanation, no markdown:
     )
     console.log(`[ArchetypeEngine] ${modelType}/${config.category} weighted avg buy prob: ${(weightedAvgProb * 100).toFixed(1)}%`)
 
-    // Per-model + per-category reality ceiling
-    const realityCeiling = getModelCategoryCeiling(modelType, config.category)
+    // Per-model + per-category reality ceiling — further reduced for cold/low awareness
+    const baseCeiling = getModelCategoryCeiling(modelType, config.category)
+    const awarenessReduction = config.brandAwarenessLevel === "None" ? 0.35
+      : config.brandAwarenessLevel === "Low" ? 0.55
+      : config.brandAwarenessLevel === "Medium" ? 0.80
+      : 1.0
+    const realityCeiling = baseCeiling * awarenessReduction
     if (weightedAvgProb > realityCeiling) {
       const scaleFactor = realityCeiling / weightedAvgProb
       console.log(`[ArchetypeEngine] ${modelType}: scaling down by ${scaleFactor.toFixed(2)}x (ceiling ${(realityCeiling * 100).toFixed(0)}%)`)
@@ -394,19 +402,21 @@ function buildConversionAnchor(config: UserSimConfig, bm?: BusinessModelDetail):
 
     case "D2C":
       return `PROBABILITY CALIBRATION FOR D2C:
-- Cold traffic to purchase (unknown brand): 0.5–2%
-- Warm audience (social followers, email list): 3–8%
-- Strong need + social proof + reasonable price: 8–18%
-- baseBuyProbability = % who make a FIRST purchase (not just visit page)
-- Realistic weighted avg: 8–22% for targeted segment`
+- Cold traffic to purchase (completely unknown brand): 0.3–1.5% — this is reality
+- Warm audience (existing followers/email): 2–6%
+- Strong need + social proof + affordable price: 4–12%
+- baseBuyProbability = % who make a FIRST purchase from an unknown brand (not just visit)
+- CRITICAL: If brandAwarenessLevel is "None" or "Low", the weighted avg MUST stay 2–8%
+- Only reach 10–18% if brand has Medium/High awareness AND strong social proof
+- Realistic weighted avg for cold-start unknown brand: 2–8%`
 
     default:
       return `PROBABILITY CALIBRATION FOR ${modelType}:
-- Cold traffic to purchase (unknown brand): 0.5–2%
-- Strong need + moderate price + moderate trust: 8–15%
-- Strong need + affordable + decent trust: 15–28%
-- Only exceed 30% if archetype has BOTH urgent need AND clear financial comfort at $${price}
-- Realistic weighted avg: 10–25%`
+- Cold traffic to purchase (unknown brand, None/Low awareness): 0.5–3%
+- Moderate awareness + strong need: 5–12%
+- High awareness + strong need + affordable: 12–22%
+- Only exceed 20% if archetype has urgent need AND brand has Medium/High awareness
+- Realistic weighted avg for cold-start brand: 3–10%`
   }
 }
 

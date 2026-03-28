@@ -92,7 +92,7 @@ Return ONLY this JSON, no explanation, no markdown:
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+          model: "meta-llama/Llama-3.1-8B-Instruct",
           messages: [{ role: "user", content: prompt }],
           max_tokens: 600,
           temperature: 0.1

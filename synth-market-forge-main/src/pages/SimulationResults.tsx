@@ -72,6 +72,32 @@ const MODEL_COLORS = [
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 
+// ─────────────────────────────────────────────────────────────────────────────
+// CURRENCY DETECTION — derives symbol from geography. Used by all components.
+// ─────────────────────────────────────────────────────────────────────────────
+function detectCurrency(geography: string): { symbol: string; code: string; name: string } {
+  const g = (geography ?? "").toLowerCase()
+  if (g.includes("india") || g.includes("bangalore") || g.includes("bengaluru") ||
+      g.includes("mumbai") || g.includes("delhi") || g.includes("chennai") ||
+      g.includes("hyderabad") || g.includes("pune") || g.includes("kolkata"))
+    return { symbol: "₹", code: "INR", name: "Indian Rupees" }
+  if (g.includes("uk") || g.includes("united kingdom") || g.includes("london") ||
+      g.includes("britain") || g.includes("england"))
+    return { symbol: "£", code: "GBP", name: "British Pounds" }
+  if (g.includes("europe") || g.includes("germany") || g.includes("france") ||
+      g.includes("spain") || g.includes("italy") || g.includes("netherlands"))
+    return { symbol: "€", code: "EUR", name: "Euros" }
+  if (g.includes("australia") || g.includes("sydney") || g.includes("melbourne"))
+    return { symbol: "A$", code: "AUD", name: "Australian Dollars" }
+  if (g.includes("canada") || g.includes("toronto") || g.includes("vancouver"))
+    return { symbol: "C$", code: "CAD", name: "Canadian Dollars" }
+  if (g.includes("singapore")) return { symbol: "S$", code: "SGD", name: "Singapore Dollars" }
+  if (g.includes("japan") || g.includes("tokyo")) return { symbol: "¥", code: "JPY", name: "Japanese Yen" }
+  if (g.includes("uae") || g.includes("dubai") || g.includes("abu dhabi"))
+    return { symbol: "AED", code: "AED", name: "UAE Dirhams" }
+  return { symbol: "$", code: "USD", name: "US Dollars" }
+}
+
 // Safe fmt — never crashes on null/undefined/NaN
 const fmt = (n: number | null | undefined): string => {
   const safe = Number(n)
@@ -122,7 +148,8 @@ function computeVerdict(
   marketConfig: any,
   config: any
 ): { score: number; tier: "green" | "yellow" | "red"; label: string; explanation: string; dimensions: { name: string; score: number; weight: number }[]; paybackMonths: number | null; cac: number; realROI: number } {
-  const totalAdopters = modelResults.reduce((s, r) => s + (Number(r.totalAdopters) || 0), 0)
+  // Same agent pool across models — use MAX not SUM to avoid double-counting
+  const totalAdopters = Math.max(...modelResults.map(r => Number(r.totalAdopters) || 0))
   const totalRevenue = modelResults.reduce((s, r) => s + (Number(r.totalRevenue) || 0), 0)
   const pop = config.populationSize ?? 1000
   const months = config.simulationMonths ?? 12
@@ -440,12 +467,14 @@ const MiniChart = ({ data, color, title, suffix }: {
 // ─── BLENDED TOP CHART ────────────────────────────────────────────────────────
 
 const BlendedChart = ({
-  modelResults, populationSize, type
+  modelResults, populationSize, type, geography
 }: {
   modelResults: SingleModelResult[]
   populationSize: number
   type: "adoption" | "revenue"
+  geography?: string
 }) => {
+  const sym = detectCurrency(geography ?? "").symbol
   const months = modelResults[0]?.adoptionCurve?.length ?? 0
   const data = Array.from({ length: months }, (_, i) => {
     const point: any = { month: `M${i + 1}` }
@@ -476,11 +505,11 @@ const BlendedChart = ({
           <CartesianGrid stroke="hsl(225, 15%, 14%)" strokeDasharray="3 3" />
           <XAxis dataKey="month" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} />
           <YAxis tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false}
-            tickFormatter={(v) => type === "adoption" ? `${v}%` : `$${(v / 1000).toFixed(0)}k`} />
+            tickFormatter={(v) => type === "adoption" ? `${v}%` : (sym + (v / 1000).toFixed(0) + "k")} />
           <Tooltip
             contentStyle={{ backgroundColor: "hsl(225, 15%, 10%)", border: "1px solid hsl(225, 15%, 20%)", borderRadius: "8px", fontSize: "11px" }}
             formatter={(value: any, name: string) => [
-              type === "adoption" ? `${value}%` : `$${Number(value).toLocaleString()}`, name
+              type === "adoption" ? `${value}%` : (sym + Number(value).toLocaleString()), name
             ]}
           />
           <Legend wrapperStyle={{ fontSize: "10px", paddingTop: "8px" }} />
@@ -507,6 +536,8 @@ const BlendedUnitEcon = ({
   modelResults: SingleModelResult[]
   config: any
 }) => {
+  // Derive currency from config — BlendedUnitEcon is outside SimulationResults scope
+  const sym = detectCurrency(config.geography ?? "").symbol
   // CRASH FIX: coerce all revenue values to numbers before any math
   const totalRevenue = modelResults.reduce((s, r) => s + (Number(r.totalRevenue) || 0), 0)
   const months = config.simulationMonths
@@ -584,15 +615,17 @@ const BlendedUnitEcon = ({
 // ─── PER-MODEL SECTION ────────────────────────────────────────────────────────
 
 const ModelSection = ({
-  result, index, config, marketConfig, productSignals
+  result, index, totalModels, config, marketConfig, productSignals
 }: {
   result: SingleModelResult
   index: number
+  totalModels: number
   config: any
   marketConfig: any
   productSignals: any
 }) => {
   const color = MODEL_COLORS[index % MODEL_COLORS.length]
+  const sym = detectCurrency(config.geography ?? "").symbol
   const [expanded, setExpanded] = useState(true)
   const [showUnitEcon, setShowUnitEcon] = useState(false)
   const [unitEconData, setUnitEconData] = useState<string | null>(null)
@@ -693,8 +726,10 @@ const ModelSection = ({
       : (adoptionCurve[i] ?? 0) - (adoptionCurve[i - 1] ?? 0)
     const monthlyCOGS = monthlyNewAdopters * totalVariablePerUnit
     const paymentFees = monthlyRevenue * activeCostConfig.paymentFeeRate
-    // Use engine burn if available (includes crash-aware marketing spend)
-    const totalMonthlyCost = burnCurve[i] !== undefined
+    // Use engine burn curve when it contains real data (marketing + ops + COGS).
+    // Guard: burnCurve[i] must be > 0 — a zero means cash params weren't passed
+    // to the engine (old server.ts bug), so fall back to locally computed overhead.
+    const totalMonthlyCost = (burnCurve[i] !== undefined && burnCurve[i] > 0)
       ? burnCurve[i]
       : fixedMonthlyOverhead + monthlyCOGS + paymentFees
     return {
@@ -705,6 +740,10 @@ const ModelSection = ({
     }
   })
 
+  // totalCosts = sum of monthly costs from chart (each month already includes
+  // fixed overhead + variable COGS + payment fees, sourced from engine burn curve
+  // or locally computed fixedMonthlyOverhead + monthlyCOGS + paymentFees).
+  // This is the correct all-in cost figure for the P&L summary cards.
   const totalCosts = unitEconChartData.reduce((s, d) => s + d.costs, 0)
   const totalProfit = totalRevenue - totalCosts
   const isProfitable = totalProfit > 0
@@ -868,7 +907,8 @@ const ModelSection = ({
             const modelGrossMargin = effectivePrice * (1 - modelCogsRate)
             // Ensure monthlyMarketing is the actual dollar amount, never a fraction
             const safeMonthlyMarketing = Number(config.monthlyMarketingBudget) || 0
-            const totalModelMarketing = safeMonthlyMarketing * months
+            const perModelMonthlyBudget = safeMonthlyMarketing / Math.max(totalModels, 1)
+            const totalModelMarketing = perModelMonthlyBudget * months
             const modelCAC = totalAdopters > 0 && totalModelMarketing > 0
               ? totalModelMarketing / totalAdopters
               : 0
@@ -1466,6 +1506,10 @@ const SimulationResults = () => {
   const populationSize = config.populationSize
   const monthlyMarketingActual = Number(config.monthlyMarketingBudget) || 0
 
+  // Currency — derived from geography, overridden by server if provided
+  const _resolvedCurrency = (location.state as any)?.resolvedCurrency
+  const sym = _resolvedCurrency?.symbol ?? detectCurrency(config.geography ?? "").symbol
+
   // Resolve model results — multi-model or single wrapped consistently
   // CRASH FIX: effectivePrice in single-model fallback — use resolvedPrice or 0, never config.price (removed)
   const modelResults: SingleModelResult[] = multiModelResults && multiModelResults.length > 0
@@ -1618,8 +1662,8 @@ const SimulationResults = () => {
 
       {/* Blended charts */}
       <div className="grid md:grid-cols-2 gap-4">
-        <BlendedChart modelResults={modelResults} populationSize={populationSize} type="adoption" />
-        <BlendedChart modelResults={modelResults} populationSize={populationSize} type="revenue" />
+        <BlendedChart modelResults={modelResults} populationSize={populationSize} type="adoption" geography={config.geography} />
+        <BlendedChart modelResults={modelResults} populationSize={populationSize} type="revenue" geography={config.geography} />
       </div>
 
       {/* Blended unit economics */}
@@ -1669,6 +1713,7 @@ const SimulationResults = () => {
             key={result.modelType + idx}
             result={result}
             index={idx}
+            totalModels={modelResults.length}
             config={config}
             marketConfig={marketConfig}
             productSignals={productSignals}

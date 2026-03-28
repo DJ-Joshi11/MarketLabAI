@@ -2,7 +2,7 @@ import express from "express"
 import cors from "cors"
 import dotenv from "dotenv"
 import { inferMarketConfig } from "./src/lib/marketConfigInferrer"
-import { parseProductDescription, generateStrategicSummary, getDefaultCogsRate } from "./src/lib/perceptionParser"
+import { parseProductDescription, generateStrategicSummary } from "./src/lib/perceptionParser"
 import { generateAgents } from "./src/lib/personaGenerator"
 import { generateArchetypesForModel } from "./src/lib/archetypeEngine"
 import { researchMarketingBenchmarks } from "./src/lib/marketingBenchmarker"
@@ -23,103 +23,65 @@ app.use(express.json())
 // Supports multi-channel config
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ─────────────────────────────────────────────────────────────────────────────
-// BUDGET-REACHABLE UNIVERSE CAP
-//
-// ROOT CAUSE FIX (Bug 1):
-// The simulation runs on a geographic population of 8,000–10,000 agents, but a
-// $100/month budget can realistically reach only a tiny fraction of that market.
-// Previously, even with $2/month marketing, 200+ agents could convert because
-// the population pool was huge and unconstrained by budget reality.
-//
-// Fix: compute the maximum number of *unique people* the total budget can ever
-// reach over the full runway. This becomes a hard ceiling on the effective
-// population that participates in the simulation's reach/exposure logic.
-//
-// Formula:
-//   totalBudget = monthlyBudget × months
-//   maxReachableUnique = totalBudget × reachPerDollar × awarenessMultiplier
-//
-// The reach probability per agent is then scaled DOWN so that the total
-// expected exposures across all agents never exceed maxReachableUnique.
-// This means a $100/month B2B product with 10 months runway can realistically
-// reach ~500–2,000 unique people from a pool of 8,000 — not all 8,000.
-// ─────────────────────────────────────────────────────────────────────────────
-
 function deriveMarketingReach(config: UserSimConfig, benchmarks: any): number {
   const monthlyBudget = Number(config.monthlyMarketingBudget)
-  const months = config.simulationMonths ?? 12
-  const popSize = config.populationSize
+
+  // ── BUG 1 + 5 FIX ──────────────────────────────────────────────────────────
+  // marketingReach is used as Math.random() < reach PER AGENT PER MONTH in the sim.
+  // Over 12 months, lifetime exposure = 1 - (1-r)^12.
+  // Old ceiling of 8% per month → 67% lifetime exposure for "None" awareness. WRONG.
+  // Fix: ceilings are now MONTHLY per-agent fractions — realistic cold-start reach.
+  //
+  // Calibration (monthly per-agent):
+  //   None    = max 1.5% per month → ~17% lifetime exposure over 12mo ✓
+  //   Low     = max 3.5% per month → ~35% lifetime exposure ✓
+  //   Medium  = max 7%   per month → ~57% lifetime exposure ✓
+  //   Established = max 15% per month → ~87% lifetime exposure ✓
+  // ───────────────────────────────────────────────────────────────────────────
 
   const sanitizedReachPerDollar = Math.min(Math.max(benchmarks.monthlyReachPerDollar, 1), 60)
 
-  // ── STEP 1: Raw monthly reach fraction ────────────────────────────────────
-  const rawMonthlyReach = (monthlyBudget * sanitizedReachPerDollar) / popSize
+  // Raw monthly reach fraction = (people reached per month) / population
+  const rawMonthlyReach = (monthlyBudget * sanitizedReachPerDollar) / config.populationSize
 
-  // ── STEP 2: Awareness + organic + channel adjustments ────────────────────
+  // Awareness multiplier — low-awareness brands get less cut-through per dollar
   const awarenessAdjusted = rawMonthlyReach * Math.min(benchmarks.brandAwarenessMultiplier, 1.0)
+
+  // Organic cap reduced — organic amplification is slower and not instant
   const withOrganic = awarenessAdjusted * Math.min(benchmarks.organicReachMultiplier, 1.3)
+
+  // Channel response rate adjustment (relative to 5% baseline)
   const channelAdjusted = withOrganic * (Math.min(benchmarks.channelResponseRate, 0.08) / 0.05)
 
-  // ── STEP 3: Awareness-based monthly per-agent ceilings ────────────────────
+  // MONTHLY per-agent ceilings (hard reality check)
   const coldStartCeiling = config.brandAwarenessLevel === "None" ? 0.015
     : config.brandAwarenessLevel === "Low" ? 0.035
     : config.brandAwarenessLevel === "Medium" ? 0.07
     : 0.15
 
-  // ── STEP 4: Channel concentration penalty ────────────────────────────────
+  // Channel concentration penalty — budget spread too thin across many channels
   const channelCount = config.primaryChannels?.length ?? 1
   const concentrationPenalty = channelCount > 2 ? Math.pow(1 - 0.12, channelCount - 2) : 1.0
   const concentrationAdjusted = channelAdjusted * concentrationPenalty
 
+  // Multi-channel: focused (<=2) gets uplift; 3+ gets penalty only
   const isMultiChannel = channelCount > 1
   const multiBoost = (isMultiChannel && channelCount <= 2) ? 1.20 : 1.0
   const finalCeiling = (isMultiChannel && channelCount <= 2)
     ? Math.min(coldStartCeiling * 1.25, 0.20)
     : coldStartCeiling
 
-  // ── STEP 5: Pre-budget reach (awareness + organic + channel capped) ───────
-  const preBudgetReach = Math.min(Math.max(concentrationAdjusted * multiBoost, 0.003), finalCeiling)
+  // Floor: 0.3% per month minimum
+  const finalReach = Math.min(Math.max(concentrationAdjusted * multiBoost, 0.003), finalCeiling)
 
-  // ── STEP 6: BUDGET-REACHABLE UNIVERSE CAP (Bug 1 core fix) ───────────────
-  // Maximum unique people reachable with total budget over the entire runway.
-  // reachPerDollar is "unique people per $1 of budget per month" from the LLM.
-  // Over N months, total unique reach ≈ totalBudget × reachPerDollar × awareness
-  // (capped because there's diminishing returns — same people see the same ads).
-  const totalBudget = monthlyBudget * months
-  const awarenessMultiplier = Math.min(benchmarks.brandAwarenessMultiplier, 1.0)
-  // Unique people reachable: budget-driven, with diminishing returns after 3× exposure
-  const rawMaxReachable = totalBudget * sanitizedReachPerDollar * awarenessMultiplier
-  // Assume average 3 exposures needed before someone "counts" as reached
-  const uniqueMaxReachable = rawMaxReachable / 3
-  // As a fraction of population — this is the ceiling on lifetime exposure
-  const budgetLifetimeCap = Math.min(uniqueMaxReachable / popSize, 0.95)
-
-  // Convert lifetime cap back to equivalent monthly reach probability:
-  //   lifetimeCap = 1 - (1 - monthlyReach)^months
-  //   monthlyReach = 1 - (1 - lifetimeCap)^(1/months)
-  const budgetImpliedMonthlyReach = months > 0
-    ? 1 - Math.pow(Math.max(1 - budgetLifetimeCap, 0.0001), 1 / months)
-    : preBudgetReach
-
-  // Final reach = minimum of (what awareness/channel allows) and (what budget can actually fund)
-  // Floor: 0.3% per month minimum so simulation doesn't completely stall
-  const finalReach = Math.min(
-    Math.max(Math.min(preBudgetReach, budgetImpliedMonthlyReach), 0.003),
-    finalCeiling
-  )
-
-  const lifetimeExposure = 1 - Math.pow(1 - finalReach, months)
-  const expectedUniqueReached = Math.round(popSize * lifetimeExposure)
+  const lifetimeExposure = 1 - Math.pow(1 - finalReach, config.simulationMonths ?? 12)
   const channelLabel = config.primaryChannels?.join(", ") ?? config.primaryChannel ?? "Social Media"
-
   console.log(`Marketing reach (monthly per-agent probability):
-    Budget: $${monthlyBudget}/mo × ${months}mo = $${totalBudget} total | Awareness: ${config.brandAwarenessLevel} | Channel(s): ${channelLabel}
-    Raw monthly: ${(rawMonthlyReach * 100).toFixed(2)}% → awareness adj: ${(awarenessAdjusted * 100).toFixed(2)}%
-    Pre-budget reach (awareness ceiling): ${(preBudgetReach * 100).toFixed(2)}%
-    Budget lifetime cap: ${(budgetLifetimeCap * 100).toFixed(1)}% of pop (${Math.round(uniqueMaxReachable)} unique people max)
-    Budget-implied monthly: ${(budgetImpliedMonthlyReach * 100).toFixed(2)}%
-    FINAL monthly reach: ${(finalReach * 100).toFixed(2)}% → lifetime exposure: ~${(lifetimeExposure * 100).toFixed(0)}% (~${expectedUniqueReached} of ${popSize} agents ever exposed)`)
+    Budget: $${monthlyBudget}/mo | Awareness: ${config.brandAwarenessLevel} | Channel(s): ${channelLabel}
+    Raw monthly: ${(rawMonthlyReach * 100).toFixed(2)}% → after awareness: ${(awarenessAdjusted * 100).toFixed(2)}%
+    After organic (1.3x cap): ${(withOrganic * 100).toFixed(2)}% → channel adj: ${(channelAdjusted * 100).toFixed(2)}%
+    Monthly ceiling (${config.brandAwarenessLevel}): ${(finalCeiling * 100).toFixed(1)}%
+    FINAL monthly reach: ${(finalReach * 100).toFixed(2)}% → lifetime exposure: ~${(lifetimeExposure * 100).toFixed(0)}%`)
 
   return finalReach
 }
@@ -127,32 +89,6 @@ function deriveMarketingReach(config: UserSimConfig, benchmarks: any): number {
 // ─────────────────────────────────────────────────────────────────────────────
 // FALLBACK ARCHETYPES
 // ─────────────────────────────────────────────────────────────────────────────
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PRODUCT SIGNAL CALIBRATION — BUG 4 FIX
-// server.ts was using raw productSignals directly. route.ts had calibrateProductSignals
-// which caps functionalBenefit and problemSeverity based on brandAwarenessLevel.
-// Adding it here so both backends produce the same signals for identical input.
-// ─────────────────────────────────────────────────────────────────────────────
-
-function calibrateProductSignals(config: UserSimConfig, signals: any) {
-  const awareness = config.brandAwarenessLevel
-  const awarenessFactor =
-    awareness === "High" || awareness === "Established" ? 1
-    : awareness === "Medium" ? 0.85
-    : 0.7
-
-  const lowerCategory = config.category.toLowerCase()
-  const isEverydayUtility = lowerCategory.includes("utility") || lowerCategory.includes("tool") || lowerCategory.includes("productivity")
-  const functionalCap = isEverydayUtility ? 0.8 : 0.7
-  const functionalBenefit = Math.min(signals.functionalBenefit * awarenessFactor, functionalCap)
-
-  const severityBaseCap = lowerCategory.includes("health") || lowerCategory.includes("finance") ? 0.85 : 0.65
-  const problemSeverity = Math.min(signals.problemSeverity * awarenessFactor, severityBaseCap)
-
-  return { ...signals, functionalBenefit, problemSeverity }
-}
 
 const FALLBACK_ARCHETYPES: Record<string, ArchetypeAnalysis> = {
   B2B: {
@@ -268,7 +204,7 @@ app.post("/api/simulate", async (req, res) => {
     }
 
     // ── STEP 1: Parallel — market config, product signals, marketing benchmarks ──
-    const [marketConfig, rawProductSignals, marketingBenchmarks] = await Promise.all([
+    const [marketConfig, productSignals, marketingBenchmarks] = await Promise.all([
       inferMarketConfig(config),
       parseProductDescription(
         config.productName,
@@ -278,9 +214,6 @@ app.post("/api/simulate", async (req, res) => {
       ),
       researchMarketingBenchmarks(config)
     ])
-
-    // BUG 4 FIX: apply calibrateProductSignals (was missing in server.ts, only existed in route.ts)
-    const productSignals = calibrateProductSignals(config, rawProductSignals)
 
     console.log("marketConfig:", JSON.stringify(marketConfig))
     console.log("productSignals:", JSON.stringify(productSignals))
@@ -416,12 +349,6 @@ app.post("/api/simulate", async (req, res) => {
           repeatPurchaseMonthly: 0.3,
         } as any]
 
-    // Derive cash inputs for runway tracking
-    const monthlyMarketingSpend = Number(config.monthlyMarketingBudget) || 0
-    const totalCapital = Number(config.totalCapital) || 0
-    // Ops/support overhead: min $50/mo or 30% of marketing, capped at $500/mo
-    const monthlyOpsSpend = Math.max(50, Math.min(monthlyMarketingSpend * 0.30, 500))
-
     const multiModelResultsRaw = await runMultiModelSimulation(
       modelsToRun,
       agents,
@@ -437,11 +364,7 @@ app.post("/api/simulate", async (req, res) => {
       config.incomeSegment ?? "",
       hfToken,
       config.existingAudience ?? 0,
-      config.currentSolution ?? "",
-      totalCapital,
-      monthlyMarketingSpend,
-      monthlyOpsSpend,
-      config.brandAwarenessLevel  // BUG 1 FIX: was missing — caused every sim to default to "None" awareness
+      config.currentSolution ?? ""
     )
 
     console.log("Simulation results:", JSON.stringify(multiModelResultsRaw.map((r: any) => ({
@@ -764,206 +687,262 @@ PARAGRAPH 4 — VIABILITY VERDICT`
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// /api/allocate-capital — LLM-driven capital allocation across spend categories
-//
-// WHAT THIS REPLACES: the raw "monthly marketing budget" slider.
-// INPUT: total capital available + runway target + product type
-// OUTPUT: per-month allocation breakdown across marketing, engineering, sales, ops, buffer
-//
-// For now this is a planning tool — it shows the RECOMMENDED allocation.
-// The monthlyMarketingBudget fed to the sim is the marketing slice of this allocation.
-// In a future release, actual spend data will update allocations month-by-month.
-//
-// Model-type defaults (before LLM override):
-//   SaaS:    35% engineering, 25% marketing, 20% sales, 10% ops, 10% buffer
-//   D2C:     15% engineering, 50% marketing/inventory, 20% ops/fulfillment, 15% buffer
-//   B2B:     20% engineering, 20% marketing, 40% sales/BD, 10% ops, 10% buffer
-//   FMCG:    10% engineering, 55% marketing/distribution, 25% ops, 10% buffer
+// ANTHROPIC PROXY ENDPOINTS
+// These replace direct browser→Anthropic calls (which are blocked by CORS).
+// Frontend calls localhost:3001, server calls Anthropic server-side.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY ?? ""
+
+async function callAnthropic(prompt: string, maxTokens = 1000): Promise<string> {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": ANTHROPIC_API_KEY,
+      "anthropic-version": "2023-06-01"
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: maxTokens,
+      messages: [{ role: "user", content: prompt }]
+    })
+  })
+  const data = await res.json()
+  return data.content?.[0]?.text ?? "{}"
+}
+
+// ENDPOINT A — Demographic Intelligence
+app.post("/api/analyze-demographic", async (req, res) => {
+  try {
+    const { targetDemographic, productName, category } = req.body
+    const prompt = `You are a consumer psychology and market research expert. Perform a deep analysis of this target demographic for a startup simulation.
+
+Product: "${productName || "not yet specified"}"
+Category: "${category || "not yet specified"}"
+Demographic description: "${targetDemographic}"
+
+Extract detailed consumer intelligence. Think deeply about:
+- Their actual buying psychology for products in this category
+- What price range feels "normal" vs "premium" vs "too expensive" to them
+- How they discover new products (social, word-of-mouth, search, etc.)
+- How long it takes them to decide and commit to a purchase
+- What makes them trust or distrust a new brand
+- The social structure of their peer group and how purchases spread
+- Their existing alternatives and switching cost psychology
+
+Return ONLY this JSON (no markdown, no extra text):
+{
+  "psychographicProfile": "<2 sentences: core values, lifestyle markers, aspirations>",
+  "priceAnchoring": "<1-2 sentences: what price range feels normal/premium/expensive to them, with actual numbers if possible>",
+  "switchingFriction": "<1 sentence: how hard is it to change their current behaviour or product>",
+  "digitalMaturity": "<1 sentence: online behaviour, trust in digital purchases, preferred platforms>",
+  "inferredIncomeRange": "<specific annual income range e.g. '₹12–30 LPA' or '$40k–$85k'>",
+  "socialDynamics": "<1 sentence: how word-of-mouth spreads in this group, influencer trust>",
+  "keyBuyingTriggers": ["<trigger 1>", "<trigger 2>", "<trigger 3>"],
+  "keyRejectionReasons": ["<reason 1>", "<reason 2>", "<reason 3>"],
+  "summary": "<2-sentence synthesis of the most important things a product founder must understand about this buyer>"
+}`
+    const text = await callAnthropic(prompt, 1000)
+    const match = text.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
+    const intel = match ? JSON.parse(match[0]) : {}
+    res.json(intel)
+  } catch (err) {
+    console.error("[/api/analyze-demographic]", err)
+    res.status(500).json({})
+  }
+})
+
+// ENDPOINT C — Business Model Feature Extraction
+app.post("/api/analyze-model-features", async (req, res) => {
+  try {
+    const { productName, productDescription, category, businessModels, businessModelDescription, targetDemographic, demographicIntel, incomeSegment } = req.body
+    const demoSummary = demographicIntel
+      ? `Demographic intel: ${demographicIntel.summary}. Price anchoring: ${demographicIntel.priceAnchoring}. Income: ${demographicIntel.inferredIncomeRange}.`
+      : `Demographic: ${targetDemographic}`
+
+    const prompt = `You are a business model analyst. Analyse this startup's model combination and extract key features.
+
+Product: "${productName}" — ${productDescription}
+Category: ${category}
+${demoSummary}
+Business Models Selected: ${businessModels.join(", ")}
+Pricing Description: "${businessModelDescription || "Not provided"}"
+
+Your tasks:
+1. Extract 5–8 specific, non-generic insights about WHAT you understood about this model combination
+2. Determine the MINIMUM distinct simulations needed — consolidate overlapping models (SaaS+D2C=1, B2B+D2C=2, B2B alone=1, Restaurant+D2C=2)
+3. Decide if income segment input is needed FROM the user:
+   - true: D2C, Restaurant, Subscription_Box, Offline_Retail (buyer income matters)
+   - false: B2B, Franchise, Marketplace (derive it yourself)
+4. If not needed, derive the income segment label yourself
+5. Write a 1-sentence rationale for the simulation count decision
+6. Note the biggest market risk for this combo in this demographic
+
+Return ONLY this JSON, no markdown:
+{
+  "keyFeatures": ["<specific insight 1>", "<specific insight 2>"],
+  "simulationCount": <integer 1–3>,
+  "simulationRationale": "<1 sentence>",
+  "needsIncomeInput": <boolean>,
+  "incomeInputReason": "<why the user needs to select income, or null>",
+  "derivedIncomeSegment": "<income segment label if needsIncomeInput=false, else null>",
+  "priceInsight": "<1 sentence about the pricing structure>",
+  "mainRisk": "<1 sentence about the biggest market risk>"
+}`
+    const text = await callAnthropic(prompt, 1000)
+    const match = text.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
+    const json = match ? JSON.parse(match[0]) : {}
+    res.json(json)
+  } catch (err) {
+    console.error("[/api/analyze-model-features]", err)
+    res.status(500).json({})
+  }
+})
+
+// ENDPOINT E — Competitor Analysis
+app.post("/api/analyze-competitors", async (req, res) => {
+  try {
+    const { productName, productDescription, category, businessModels, targetDemographic, demographicIntel, incomeSegment, currentSolution } = req.body
+    const enrichedContext = demographicIntel
+      ? `Demographic: ${targetDemographic}. ${demographicIntel.psychographicProfile} Income range: ${demographicIntel.inferredIncomeRange}. Price anchoring: ${demographicIntel.priceAnchoring}.`
+      : `Demographic: ${targetDemographic}`
+
+    const prompt = `You are a competitive intelligence analyst. Research the REAL competitive landscape for this startup.
+
+Product: "${productName}" — ${productDescription}
+Category: ${category}
+Business Model(s): ${businessModels.join(", ")}
+${enrichedContext}
+Income Segment: ${incomeSegment}
+What buyers currently use: "${currentSolution}"
+
+Find 4–6 REAL, SPECIFIC companies that compete for the same buyer:
+- Match the geography (local or regionally relevant companies first)
+- Match the price tier appropriate for the income segment
+- Match the same or adjacent product category
+- Size match: compare startups to startups, enterprise to enterprise
+
+Return ONLY this JSON, no markdown:
+{
+  "competitors": [
+    {
+      "name": "<real company name>",
+      "size": "<startup|SMB|mid-market|large|enterprise>",
+      "pricing": "<actual pricing for this market>",
+      "matchReason": "<1 specific sentence: why they compete for this exact buyer>"
+    }
+  ]
+}`
+    const text = await callAnthropic(prompt, 900)
+    const match = text.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
+    const json = match ? JSON.parse(match[0]) : {}
+    res.json(json)
+  } catch (err) {
+    console.error("[/api/analyze-competitors]", err)
+    res.status(500).json({ competitors: [] })
+  }
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// /api/allocate-capital — AI-powered capital allocation across budget categories
+// Called from CreateSimulation Step 3 (Capital & Runway) debounced on input
 // ─────────────────────────────────────────────────────────────────────────────
 
 app.post("/api/allocate-capital", async (req, res) => {
   try {
-    const {
-      totalCapital,
-      runwayMonths,
-      productName,
-      productDescription,
-      category,
-      selectedModels,
-      geography,
-      incomeSegment,
-      businessModelDescription
-    } = req.body
+    const { totalCapital, runwayMonths, productName, productDescription,
+            category, selectedModels, geography, incomeSegment, businessModelDescription } = req.body
 
-    if (!totalCapital || totalCapital <= 0) {
-      return res.json({ success: false, error: "totalCapital must be > 0" })
-    }
+    const monthlyBudget = totalCapital / Math.max(runwayMonths, 1)
+    const curr = detectCurrency(geography ?? "")
 
-    const months = Math.max(Math.min(Number(runwayMonths) || 12, 36), 3)
-    const primaryModel = Array.isArray(selectedModels) ? selectedModels[0] : "B2C"
-    const cogsRate = getDefaultCogsRate(primaryModel)
+    const prompt = `You are a startup financial advisor. Allocate a ${curr.symbol}${totalCapital} capital budget across ${runwayMonths} months for this startup.
 
-    // ── DEFAULT ALLOCATIONS BY MODEL TYPE ──────────────────────────────────
-    const DEFAULT_ALLOCATIONS: Record<string, Record<string, number>> = {
-      SaaS:             { marketing: 0.25, engineering: 0.35, sales: 0.20, ops: 0.10, buffer: 0.10 },
-      B2B:              { marketing: 0.20, engineering: 0.20, sales: 0.40, ops: 0.10, buffer: 0.10 },
-      D2C:              { marketing: 0.45, engineering: 0.15, sales: 0.05, ops: 0.25, buffer: 0.10 },
-      B2C:              { marketing: 0.45, engineering: 0.15, sales: 0.05, ops: 0.25, buffer: 0.10 },
-      FMCG:             { marketing: 0.50, engineering: 0.05, sales: 0.10, ops: 0.25, buffer: 0.10 },
-      Subscription_Box: { marketing: 0.40, engineering: 0.10, sales: 0.10, ops: 0.30, buffer: 0.10 },
-      Restaurant:       { marketing: 0.20, engineering: 0.05, sales: 0.05, ops: 0.60, buffer: 0.10 },
-      Offline_Retail:   { marketing: 0.25, engineering: 0.05, sales: 0.10, ops: 0.50, buffer: 0.10 },
-      Marketplace:      { marketing: 0.30, engineering: 0.35, sales: 0.15, ops: 0.10, buffer: 0.10 },
-      Franchise:        { marketing: 0.20, engineering: 0.10, sales: 0.40, ops: 0.20, buffer: 0.10 },
-      B2B2C:            { marketing: 0.25, engineering: 0.25, sales: 0.30, ops: 0.10, buffer: 0.10 },
-    }
+Product: "${productName}" — ${productDescription}
+Category: ${category}
+Business Models: ${(selectedModels ?? []).join(", ")}
+Geography: ${geography}
+Income Segment: ${incomeSegment}
+Business Model Description: "${businessModelDescription || "Not provided"}"
+Monthly budget: ${curr.symbol}${Math.round(monthlyBudget)}/mo
 
-    const defaultAlloc = DEFAULT_ALLOCATIONS[primaryModel] ?? DEFAULT_ALLOCATIONS["B2C"]
+Allocate the monthly budget across these categories. Be realistic and slightly conservative.
+For B2B/enterprise models: weight sales/outreach heavily, less on ads.
+For D2C/consumer: weight digital marketing heavily.
+For SaaS: weight product/engineering and trial acquisition.
 
-    // Use LLM to refine the allocation based on product specifics
-    const prompt = `You are a startup capital allocation advisor. A founder is planning their capital deployment.
-
-PRODUCT: ${productName} — ${productDescription}
-CATEGORY: ${category}
-BUSINESS MODELS: ${Array.isArray(selectedModels) ? selectedModels.join(" + ") : selectedModels}
-${businessModelDescription ? `MODEL DETAIL: ${businessModelDescription}` : ""}
-GEOGRAPHY: ${geography}
-INCOME SEGMENT: ${incomeSegment}
-TOTAL CAPITAL: $${Number(totalCapital).toLocaleString()}
-RUNWAY TARGET: ${months} months
-
-DEFAULT ALLOCATION FOR ${primaryModel}:
-- Marketing: ${Math.round(defaultAlloc.marketing * 100)}%
-- Engineering/Product: ${Math.round(defaultAlloc.engineering * 100)}%
-- Sales/BD: ${Math.round(defaultAlloc.sales * 100)}%
-- Ops/Fulfillment: ${Math.round(defaultAlloc.ops * 100)}%
-- Buffer/Contingency: ${Math.round(defaultAlloc.buffer * 100)}%
-
-Adjust this allocation based on the specific product and market. Consider:
-- For high-trust markets, increase sales/BD at the expense of marketing
-- For product-led growth SaaS, increase engineering at the expense of sales
-- For physical products, ops/fulfillment may need to be higher
-- For cold-start markets, buffer should be higher (15-20%)
-
-Return ONLY this JSON (no markdown, no extra text):
+Return ONLY this JSON, no markdown:
 {
-  "marketing": <fraction 0-1>,
-  "engineering": <fraction 0-1>,
-  "sales": <fraction 0-1>,
-  "ops": <fraction 0-1>,
-  "buffer": <fraction 0-1>,
-  "marketingMonthly": <USD per month>,
-  "rationale": "<2 sentences explaining the key allocation decision>",
-  "topWarning": "<1 sentence: the biggest capital risk for this type of launch>"
+  "allocation": {
+    "marketing": <% of monthly budget for marketing/ads>,
+    "sales": <% for sales/outreach/SDR>,
+    "product": <% for product/engineering>,
+    "operations": <% for ops/support/infrastructure>,
+    "reserve": <% held as reserve/contingency>
+  },
+  "marketingMonthly": <actual ${curr.symbol} amount for marketing per month>,
+  "totalPerMonth": <total ${curr.symbol} monthly burn>,
+  "rationale": "<2 sentences explaining the allocation logic for this specific model>",
+  "topWarning": "<1 sentence: the single biggest financial risk given this runway and budget>"
 }`
 
-    let allocationResult: any = null
-
-    try {
-      const response = await fetch("https://router.huggingface.co/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.HF_API_TOKEN}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 400,
-          temperature: 0.1
-        })
+    const response = await fetch("https://router.huggingface.co/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.HF_API_TOKEN}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 400,
+        temperature: 0.1
       })
+    })
 
-      const data = await response.json()
-      const rawText = data.choices?.[0]?.message?.content ?? ""
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/)
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0])
-        // Normalise fractions to sum to 1.0
-        const total = (parsed.marketing || 0) + (parsed.engineering || 0) + (parsed.sales || 0) + (parsed.ops || 0) + (parsed.buffer || 0)
-        if (total > 0) {
-          allocationResult = {
-            marketing:   parsed.marketing / total,
-            engineering: parsed.engineering / total,
-            sales:       parsed.sales / total,
-            ops:         parsed.ops / total,
-            buffer:      parsed.buffer / total,
-            rationale:   parsed.rationale ?? "",
-            topWarning:  parsed.topWarning ?? "",
-          }
-        }
+    const data = await response.json()
+    const rawText = data.choices?.[0]?.message?.content ?? ""
+    const match = rawText.replace(/```json|```/g, "").trim().match(/\{[\s\S]*\}/)
+
+    if (!match) throw new Error("No JSON in allocate-capital response")
+    const parsed = JSON.parse(match[0])
+
+    // Validate and clamp allocation percentages sum to ~100
+    const alloc = parsed.allocation ?? {}
+    const total = Object.values(alloc).reduce((s: number, v: any) => s + (Number(v) || 0), 0)
+    if (total > 0) {
+      for (const key of Object.keys(alloc)) {
+        alloc[key] = Math.round((Number(alloc[key]) / total) * 100)
       }
-    } catch (llmErr) {
-      console.log("Capital allocation LLM failed, using defaults:", llmErr)
     }
 
-    // Fall back to model defaults if LLM failed
-    const rawAlloc = allocationResult ?? defaultAlloc
-
-    // ── RUNWAY ADJUSTMENT — deterministic modifier on top of LLM/defaults ──
-    // Short runway = more aggressive marketing spend (need revenue fast)
-    // Long runway  = more engineering investment (build sustainable product)
-    // This ALWAYS runs to ensure runway slider has visible, predictable effect.
-    const applyRunwayMod = (alloc: Record<string, number>, runway: number): Record<string, number> => {
-      const adj = { ...alloc }
-      if (runway <= 8) {
-        // Aggressive: push marketing up hard, cut engineering
-        adj.marketing    = Math.min((alloc.marketing    ?? 0.20) + 0.10, 0.65)
-        adj.engineering  = Math.max((alloc.engineering  ?? 0.25) - 0.06, 0.05)
-        adj.sales        = Math.min((alloc.sales        ?? 0.20) + 0.03, 0.50)
-        adj.buffer       = Math.max((alloc.buffer       ?? 0.10) - 0.07, 0.03)
-      } else if (runway <= 16) {
-        // Moderate: slight marketing lean, normal engineering
-        adj.marketing    = Math.min((alloc.marketing    ?? 0.20) + 0.04, 0.55)
-        adj.engineering  = (alloc.engineering ?? 0.25)  // no change
-        adj.buffer       = Math.max((alloc.buffer       ?? 0.10) - 0.02, 0.05)
-      } else if (runway >= 24) {
-        // Patient: build first, market later
-        adj.engineering  = Math.min((alloc.engineering  ?? 0.25) + 0.10, 0.55)
-        adj.marketing    = Math.max((alloc.marketing    ?? 0.20) - 0.06, 0.08)
-        adj.sales        = Math.max((alloc.sales        ?? 0.20) - 0.03, 0.05)
-        adj.buffer       = Math.min((alloc.buffer       ?? 0.10) + 0.02, 0.20)
-      }
-      // Renormalise to sum to 1.0
-      const total = (adj.marketing ?? 0) + (adj.engineering ?? 0) + (adj.sales ?? 0) + (adj.ops ?? 0) + (adj.buffer ?? 0)
-      if (total > 0) {
-        Object.keys(adj).forEach(k => { adj[k] = (adj[k] ?? 0) / total })
-      }
-      return adj
-    }
-
-    const finalAlloc = applyRunwayMod(rawAlloc, months)
-
-    const marketingMonthly = Math.round((Number(totalCapital) * finalAlloc.marketing) / months)
-    const totalPerMonth = Math.round(Number(totalCapital) / months)
-
-    // Build per-month breakdown (constant for now — future: variable by phase)
-    const monthlyBreakdown = Array.from({ length: months }, (_, i) => ({
-      month: i + 1,
-      marketing:   Math.round(Number(totalCapital) * finalAlloc.marketing / months),
-      engineering: Math.round(Number(totalCapital) * finalAlloc.engineering / months),
-      sales:       Math.round(Number(totalCapital) * finalAlloc.sales / months),
-      ops:         Math.round(Number(totalCapital) * finalAlloc.ops / months),
-      buffer:      Math.round(Number(totalCapital) * finalAlloc.buffer / months),
-    }))
-
-    console.log(`[Capital Allocation] $${totalCapital} over ${months}mo | ${primaryModel} | marketing/mo: $${marketingMonthly}`)
+    const marketingMonthly = parsed.marketingMonthly
+      ? Math.round(Number(parsed.marketingMonthly))
+      : Math.round(monthlyBudget * ((Number(alloc.marketing) || 40) / 100))
 
     res.json({
       success: true,
-      allocation: finalAlloc,
+      allocation: alloc,
       marketingMonthly,
-      totalPerMonth,
-      totalCapital: Number(totalCapital),
-      runwayMonths: months,
-      monthlyBreakdown,
-      rationale: allocationResult?.rationale ?? `Default allocation for ${primaryModel} model type. ${months <= 8 ? 'Aggressive marketing spend prioritised for short runway.' : months >= 24 ? 'Engineering-led build-first approach for long runway.' : 'Balanced allocation for medium runway.'}`,
-      topWarning: allocationResult?.topWarning ?? "Ensure buffer is preserved for unexpected costs in the first 3 months.",
+      totalPerMonth: Math.round(monthlyBudget),
+      rationale: parsed.rationale ?? "Allocation based on model type and runway.",
+      topWarning: parsed.topWarning ?? "Monitor burn rate closely against revenue milestones.",
     })
 
   } catch (err) {
-    console.error("Capital allocation failed:", err)
-    res.status(500).json({ success: false, error: "Capital allocation failed" })
+    console.error("[/api/allocate-capital]", err)
+    // Fallback: simple heuristic allocation
+    const { totalCapital, runwayMonths } = req.body
+    const monthly = Math.round((Number(totalCapital) || 10000) / Math.max(Number(runwayMonths) || 12, 1))
+    res.json({
+      success: true,
+      allocation: { marketing: 40, sales: 20, product: 25, operations: 10, reserve: 5 },
+      marketingMonthly: Math.round(monthly * 0.40),
+      totalPerMonth: monthly,
+      rationale: "Default allocation: 40% marketing, 20% sales, 25% product, 10% ops, 5% reserve.",
+      topWarning: "Runway is tight — ensure revenue milestones are hit by month 3–4.",
+    })
   }
 })
 

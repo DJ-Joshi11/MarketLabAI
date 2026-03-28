@@ -495,17 +495,26 @@ export async function runSimulation(input: SimulationInput) {
         // This suppressor decays exponentially as months pass and word spreads.
         //
         // Awareness floor (fraction of base prob in month 1):
-        //   None:   0.20 — unknown product, almost no one buys on first contact
-        //   Low:    0.40 — tiny audience knows it
-        //   Medium: 0.65 — some recognition
-        //   High:   0.90 — well-known, close to full probability
-        const awarenessFloor = brandAwarenessLevel === "None" ? 0.20
-          : brandAwarenessLevel === "Low" ? 0.40
-          : brandAwarenessLevel === "Medium" ? 0.65
-          : 0.90  // High
-        // Suppression decays: starts at awarenessFloor, reaches 1.0 by ~60% of simulation
+        // Awareness floor: suppresses conversion in early months for cold-start brands.
+        // Calibrated by category — B2B/SaaS buyers research before buying (less impulse),
+        // FMCG/Restaurant buyers can impulse-buy even unknown brands (but still suppressed).
+        // None = completely unknown brand: only 4-8% of normal conversion rate in month 1.
+        // These are intentionally harsh — cold launch reality is brutal.
+        const catLow = (category ?? "").toLowerCase()
+        const isImpulseCat = catLow.includes("fmcg") || catLow.includes("food") || catLow.includes("restaurant") || catLow.includes("retail")
+        const isHighFrictionCat = catLow.includes("b2b") || catLow.includes("saas") || catLow.includes("enterprise") || catLow.includes("software")
+
+        const awarenessFloor = brandAwarenessLevel === "None"
+          ? (isImpulseCat ? 0.06 : isHighFrictionCat ? 0.02 : 0.04)
+          : brandAwarenessLevel === "Low"
+          ? (isImpulseCat ? 0.18 : isHighFrictionCat ? 0.08 : 0.12)
+          : brandAwarenessLevel === "Medium"
+          ? (isImpulseCat ? 0.50 : isHighFrictionCat ? 0.35 : 0.42)
+          : (isImpulseCat ? 0.85 : isHighFrictionCat ? 0.70 : 0.78)  // High
+
+        // Suppression decays: starts at awarenessFloor, reaches 1.0 by ~70% of simulation
         const t = (month + 1) / months  // 0→1
-        const awarenessMult = Math.min(awarenessFloor + (1 - awarenessFloor) * (t / 0.6), 1.0)
+        const awarenessMult = Math.min(awarenessFloor + (1 - awarenessFloor) * (t / 0.7), 1.0)
         buyProbability = buyProbability * awarenessMult
 
         // Social lift
@@ -524,8 +533,10 @@ export async function runSimulation(input: SimulationInput) {
         }
 
         // Trust penalty — stronger for cold launches (no reviews, no brand)
-        const brandTrustFactor = brandAwarenessLevel === "None" ? 1.8
-          : brandAwarenessLevel === "Low" ? 1.4
+        const brandTrustFactor = brandAwarenessLevel === "None"
+          ? (isHighFrictionCat ? 3.5 : isImpulseCat ? 2.2 : 2.8)
+          : brandAwarenessLevel === "Low"
+          ? (isHighFrictionCat ? 2.2 : isImpulseCat ? 1.5 : 1.8)
           : 1.0
         const trustPenalty = (1 - product.trustSignal) * agent.riskAversion * 0.05 * brandTrustFactor
         buyProbability = Math.max(buyProbability - trustPenalty, agent.baseBuyProbability * 0.15)
@@ -592,16 +603,29 @@ export async function runSimulation(input: SimulationInput) {
       grossAddsCurve.push(grossAddsThisMonth)
       churnedCurve.push(churnedThisMonth)
     } else {
-      // Non-subscription: monthly cash = new adopters × avg transaction value
-      // (LTV was already front-loaded into cumulativeRevenue — this is the CASH proxy)
-      // We derive it from the revenueCurve delta since last month
-      const prevCumRev = revenueCurve.length > 0 ? revenueCurve[revenueCurve.length - 1] : 0
-      // For non-sub models revenue is front-loaded LTV, not monthly cash.
-      // Spread it evenly: each new adopter's value ÷ their expected active months
-      const newAdoptersThisMonth = agents.filter(a => a.adopted).length - (adoptionCurve.length > 0 ? adoptionCurve[adoptionCurve.length - 1] : 0)
-      if (businessModel && newAdoptersThisMonth > 0) {
-        const avgMonthlyRevPerCustomer = effectivePrice * (businessModel.repeatPurchaseMonthly > 0 ? businessModel.repeatPurchaseMonthly : 1)
-        cashRevenueThisMonth = newAdoptersThisMonth * avgMonthlyRevPerCustomer
+      // Non-subscription: cash received this month = new adopters × price (one transaction each)
+      // + repeat purchases from existing adopters (rate-based, not multiplier).
+      //
+      // IMPORTANT: repeatPurchaseMonthly is a probability (0-1), NOT a multiplier.
+      //   - repeatPurchaseMonthly = 0.3 means 30% of existing customers repurchase this month
+      //   - Fallback of 1 was wrong: treated every existing customer as buying EVERY month
+      //   - This caused the $1000+ M1 revenue spike on $49 products with 20+ adopters
+      const currentTotalAdopters = agents.filter(a => a.adopted).length
+      const prevTotalAdopters = adoptionCurve.length > 0 ? adoptionCurve[adoptionCurve.length - 1] : 0
+      const newAdoptersThisMonth = currentTotalAdopters - prevTotalAdopters
+      const existingAdoptersCount = prevTotalAdopters
+
+      // New adopters: each pays exactly once this month
+      if (newAdoptersThisMonth > 0) {
+        cashRevenueThisMonth += newAdoptersThisMonth * effectivePrice
+      }
+      // Existing adopters: apply repeat purchase RATE (0-1 probability), not as a multiplier
+      // Only apply if there's a meaningful rate AND it's strictly < 1 (1 = fallback, skip it)
+      if (businessModel && existingAdoptersCount > 0
+        && businessModel.repeatPurchaseMonthly > 0
+        && businessModel.repeatPurchaseMonthly < 0.95) {
+        const expectedRepeatBuyers = existingAdoptersCount * businessModel.repeatPurchaseMonthly
+        cashRevenueThisMonth += expectedRepeatBuyers * effectivePrice
       }
     }
 

@@ -144,7 +144,7 @@ Return ONLY this JSON:
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "meta-llama/Llama-3.1-8B-Instruct:cerebras",
+        model: "meta-llama/Llama-3.1-8B-Instruct",
         messages: [{ role: "user", content: prompt }],
         max_tokens: 120,
         temperature: 0.15
@@ -152,6 +152,9 @@ Return ONLY this JSON:
     })
 
     const data = await response.json()
+    if (!response.ok || data?.error) {
+      throw new Error(`HF chat error: ${data?.error ?? response.status}`)
+    }
     const rawText = data.choices?.[0]?.message?.content ?? ""
     const jsonMatch = rawText.match(/\{[\s\S]*?\}/)
     if (!jsonMatch) throw new Error("No JSON")

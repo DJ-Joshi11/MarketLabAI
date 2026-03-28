@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MarketLab AI — Poster</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:wght@400;700&family=DM+Sans:opsz,wght@9..40,300;9..40,500;9..40,800@display=swap" rel="stylesheet">
+<style>
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   PRINT — single A3 page, pixel-perfect edge-to-edge
+   
+   HOW THIS WORKS:
+   • A3 at 96dpi is 1122px × 1587px.
+   • To make the content fill the breadth (1122px) WITHOUT distortion, 
+     we create a wider virtual canvas (1380px) so the grids expand horizontally.
+   • We then scale it by 0.813. 
+   • 1380 * 0.813 = 1122px (Perfect Breadth)
+   • 1952 * 0.813 = 1587px (Perfect Length)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+@media print {
+  @page { size: 297mm 420mm; margin: 0; }
+  
+  html, body {
+    margin: 0 !important; 
+    padding: 0 !important;
+    width: 297mm !important; 
+    height: 420mm !important;
+    background: #080810 !important;
+    overflow: hidden !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  
+  /* Hide UI elements, show only the poster shell */
+  body > * { display: none !important; }
+  body > .shell { display: block !important; }
+  
+  .shell {
+    position: absolute !important;
+    top: 0 !important; 
+    left: 0 !important;
+    width: 1122px !important;
+    height: 1587px !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    background: #080810 !important;
+    margin: 0 !important;
+  }
+  
+  .inner {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    /* Virtual canvas expanded horizontally to 1380px to fill gaps */
+    width: 1380px !important;
+    height: 1952px !important; 
+    
+    /* Scales the 1380px width down to exactly fit the 1122px A3 breadth */
+    transform: scale(0.813) !important;
+    transform-origin: top left !important;
+    margin: 0 !important;
+  }
+  
+  /* Expand the subheadline slightly to balance the new wider canvas */
+  .sub { max-width: 680px !important; }
+  
+  /* Freeze animations for printing */
+  .mqi { animation: none !important; transform: translateX(0) !important; }
+}
+
+/* ━━━ SCREEN ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #111122;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 20px;
+  gap: 12px;
+}
+
+.screen-btn {
+  background: #C8FF00;
+  color: #080810;
+  font-family: 'Space Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: none;
+  border-radius: 8px;
+  padding: 11px 28px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.screen-btn:hover { background: #d4ff1a; opacity: 0.9; }
+
+.screen-hint {
+  font-family: 'Space Mono', monospace;
+  font-size: 10px;
+  color: rgba(255,255,255,0.35);
+  letter-spacing: 0.05em;
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* Shell = visible poster boundary on screen */
+.shell {
+  width: 1122px;
+  flex-shrink: 0;
+  background: #080810;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  overflow: hidden; /* ensures screen also clips cleanly */
+}
+
+/* Inner = full natural-height content */
+.inner {
+  width: 1122px;
+  position: relative;
+}
+
+/* ━━━ TOKENS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+:root {
+  --acid:   #C8FF00;
+  --hot:    #FF2D6B;
+  --cyan:   #00F5FF;
+  --orange: #FF6B1A;
+  --purple: #B14FFF;
+  --bg:     #080810;
+  --bg2:    #0E0E1A;
+  --bg3:    #12121F;
+  --white:  #F0F0F0;
+  --muted:  #5A5A7A;
+}
+
+.inner::before {
+  content: '';
+  position: absolute; inset: 0; z-index: 0;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.022) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+}
+
+.layer { position: relative; z-index: 1; }
+
+.blob { position: absolute; border-radius: 50%; filter: blur(100px); pointer-events: none; z-index: 0; }
+.b1 { width:520px; height:520px; background:rgba(200,255,0,0.07);   top:-80px;  left:-120px; }
+.b2 { width:440px; height:440px; background:rgba(255,45,107,0.08);  top:260px;  right:-160px; }
+.b3 { width:360px; height:360px; background:rgba(0,245,255,0.06);   bottom:360px; left:80px; }
+.b4 { width:300px; height:300px; background:rgba(177,79,255,0.07);  bottom:60px;  right:40px; }
+.bgl { position:absolute; font-family:'Bebas Neue',sans-serif; font-size:380px; color:rgba(255,255,255,0.011); top:-40px; left:-10px; letter-spacing:-.05em; line-height:1; pointer-events:none; user-select:none; z-index:0; }
+
+/* ━━━ HEADER ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.hdr { padding:24px 48px 0; display:flex; justify-content:space-between; align-items:flex-start; }
+.logo-pill { display:inline-flex; align-items:center; gap:8px; background:rgba(200,255,0,0.08); border:1px solid rgba(200,255,0,0.25); border-radius:999px; padding:4px 14px 4px 7px; }
+.logo-ring { width:20px; height:20px; border-radius:50%; background:var(--acid); display:flex; align-items:center; justify-content:center; }
+.logo-ring span { width:7px; height:7px; border-radius:50%; background:var(--bg); }
+.logo-pill p { font-family:'Space Mono',monospace; font-size:10px; color:var(--acid); letter-spacing:.08em; text-transform:uppercase; }
+.sub-tag { font-family:'Space Mono',monospace; font-size:9px; color:var(--muted); letter-spacing:.1em; text-transform:uppercase; padding-top:4px; }
+.badges { display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+.badge { font-family:'Space Mono',monospace; font-size:9px; color:var(--muted); letter-spacing:.07em; border:1px solid rgba(255,255,255,0.07); border-radius:4px; padding:2px 7px; }
+.badge.live { color:var(--acid); border-color:rgba(200,255,0,0.2); background:rgba(200,255,0,0.05); }
+
+/* ━━━ HERO ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.hero { padding:14px 48px 0; }
+.overline { font-family:'Space Mono',monospace; font-size:10px; color:var(--hot); letter-spacing:.15em; text-transform:uppercase; display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.overline::before { content:''; width:24px; height:2px; background:var(--hot); }
+.headline { font-family:'Bebas Neue',sans-serif; font-size:88px; line-height:.87; color:var(--white); letter-spacing:.01em; }
+.headline .ac { color:var(--acid); }
+.headline .sk { -webkit-text-stroke:2px var(--white); color:transparent; }
+.headline .ht { color:var(--hot); }
+.sub { font-family:'DM Sans',sans-serif; font-size:14px; font-weight:300; color:rgba(240,240,240,0.62); max-width:540px; line-height:1.5; margin-top:10px; }
+.sub strong { color:var(--cyan); font-weight:500; }
+.tech-row { display:flex; flex-wrap:wrap; gap:4px; margin-top:10px; }
+.tb { font-family:'Space Mono',monospace; font-size:8.5px; letter-spacing:.07em; text-transform:uppercase; border-radius:4px; padding:2px 8px; border:1px solid; }
+.ts { color:#3178C6; border-color:rgba(49,120,198,0.35); background:rgba(49,120,198,0.08); }
+.tr { color:#61DAFB; border-color:rgba(97,218,251,0.3); background:rgba(97,218,251,0.07); }
+.te { color:#68A063; border-color:rgba(104,160,99,0.3); background:rgba(104,160,99,0.07); }
+.tn { color:#fff; border-color:rgba(255,255,255,0.13); background:rgba(255,255,255,0.04); }
+.th { color:#FFD21E; border-color:rgba(255,210,30,0.3); background:rgba(255,210,30,0.07); }
+.ta { color:var(--purple); border-color:rgba(177,79,255,0.3); background:rgba(177,79,255,0.07); }
+
+/* ━━━ STATS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.stats { margin:12px 48px 0; display:grid; grid-template-columns:repeat(4,1fr); gap:2px; background:rgba(255,255,255,0.06); border-radius:10px; overflow:hidden; border:1px solid rgba(255,255,255,0.06); }
+.sc { background:var(--bg2); padding:10px 16px; position:relative; }
+.sc::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; }
+.sc:nth-child(1)::before { background:var(--acid); } .sc:nth-child(2)::before { background:var(--hot); }
+.sc:nth-child(3)::before { background:var(--cyan); } .sc:nth-child(4)::before { background:var(--purple); }
+.sn { font-family:'Bebas Neue',sans-serif; font-size:32px; line-height:1; margin-bottom:2px; }
+.sc:nth-child(1) .sn { color:var(--acid); } .sc:nth-child(2) .sn { color:var(--hot); }
+.sc:nth-child(3) .sn { color:var(--cyan); } .sc:nth-child(4) .sn { color:var(--purple); }
+.sl { font-family:'Space Mono',monospace; font-size:8px; color:var(--muted); letter-spacing:.07em; text-transform:uppercase; line-height:1.3; }
+
+/* ━━━ SPLIT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.split { margin:12px 48px 0; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.pp { background:rgba(255,45,107,0.05); border:1px solid rgba(255,45,107,0.2); border-radius:12px; padding:14px; position:relative; overflow:hidden; }
+.sp { background:rgba(200,255,0,0.04); border:1px solid rgba(200,255,0,0.18); border-radius:12px; padding:14px; position:relative; overflow:hidden; }
+.pp::before { content:'PROBLEM'; position:absolute; top:8px; right:10px; font-family:'Bebas Neue',sans-serif; font-size:42px; color:rgba(255,45,107,0.07); pointer-events:none; }
+.sp::before { content:'SOLUTION'; position:absolute; top:8px; right:10px; font-family:'Bebas Neue',sans-serif; font-size:42px; color:rgba(200,255,0,0.06); pointer-events:none; }
+.plabel { font-family:'Space Mono',monospace; font-size:8.5px; letter-spacing:.14em; text-transform:uppercase; margin-bottom:8px; display:flex; align-items:center; gap:7px; }
+.plabel::before { content:''; width:16px; height:2px; }
+.pp .plabel { color:var(--hot); } .pp .plabel::before { background:var(--hot); }
+.sp .plabel { color:var(--acid); } .sp .plabel::before { background:var(--acid); }
+.plist, .flist { list-style:none; }
+.plist li, .flist li { padding:5px 0; display:flex; align-items:flex-start; gap:8px; font-size:10.5px; color:rgba(240,240,240,0.72); line-height:1.4; }
+.plist li { border-bottom:1px solid rgba(255,45,107,0.1); } .plist li:last-child { border-bottom:none; }
+.flist li { border-bottom:1px solid rgba(200,255,0,0.1); } .flist li:last-child { border-bottom:none; }
+.plist li::before { content:'×'; color:var(--hot); font-weight:700; font-size:12px; flex-shrink:0; }
+.flist li::before { content:'→'; color:var(--acid); font-weight:700; font-size:12px; flex-shrink:0; }
+.pcallout { background:rgba(255,45,107,0.1); border-radius:7px; padding:7px 10px; margin-top:8px; display:flex; align-items:center; gap:10px; }
+.fcallout { background:rgba(200,255,0,0.07); border-radius:7px; padding:7px 10px; margin-top:8px; display:flex; align-items:center; gap:10px; }
+.cbig { font-family:'Bebas Neue',sans-serif; font-size:28px; line-height:1; white-space:nowrap; }
+.pp .cbig { color:var(--hot); } .sp .cbig { color:var(--acid); }
+.cdesc { font-size:9.5px; color:rgba(240,240,240,0.6); line-height:1.4; }
+
+/* ━━━ SECTION HDR ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.shdr { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+.shdr h2 { font-family:'Bebas Neue',sans-serif; font-size:28px; color:var(--white); letter-spacing:.03em; line-height:1; }
+.shdr .snum { font-family:'Space Mono',monospace; font-size:9px; color:var(--muted); letter-spacing:.1em; }
+.sline { flex:1; height:1px; background:linear-gradient(90deg,rgba(255,255,255,0.12),transparent); }
+
+/* ━━━ HOW IT WORKS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.how { margin:14px 48px 0; }
+.flow { display:grid; grid-template-columns:repeat(5,1fr); gap:0; position:relative; }
+.fconn { position:absolute; top:24px; left:calc(10% + 5px); right:calc(10% + 5px); height:1px; background:linear-gradient(90deg,var(--acid),var(--cyan),var(--purple),var(--hot),var(--orange)); opacity:.35; }
+.fc { background:var(--bg3); border:1px solid rgba(255,255,255,0.07); border-radius:10px; padding:12px 10px 10px; position:relative; z-index:1; margin:0 3px; }
+.fc:nth-child(2){--ac:var(--acid)} .fc:nth-child(3){--ac:var(--cyan)} .fc:nth-child(4){--ac:var(--purple)} .fc:nth-child(5){--ac:var(--hot)} .fc:nth-child(6){--ac:var(--orange)}
+.ficon { width:32px; height:32px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:center; margin-bottom:8px; font-size:16px; }
+.fnum { position:absolute; top:8px; right:10px; font-family:'Bebas Neue',sans-serif; font-size:18px; color:var(--ac); opacity:.4; line-height:1; }
+.fc h4 { font-family:'Space Mono',monospace; font-size:8px; color:var(--ac); letter-spacing:.1em; text-transform:uppercase; margin-bottom:4px; }
+.fc p { font-size:9.5px; color:rgba(240,240,240,0.5); line-height:1.4; }
+
+/* ━━━ FEATURES ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.feats { margin:14px 48px 0; }
+.fgrid { display:grid; grid-template-columns:2fr 1fr 1fr; grid-template-rows:auto auto; gap:8px; }
+.fcard { border-radius:10px; padding:14px; position:relative; overflow:hidden; }
+.fcard.hero { grid-row:1/3; background:linear-gradient(145deg,rgba(200,255,0,0.08),rgba(0,245,255,0.05)); border:1px solid rgba(200,255,0,0.2); }
+.fcard.cy { background:rgba(0,245,255,0.05); border:1px solid rgba(0,245,255,0.15); }
+.fcard.pu { background:rgba(177,79,255,0.05); border:1px solid rgba(177,79,255,0.15); }
+.fcard.or { background:rgba(255,107,26,0.05); border:1px solid rgba(255,107,26,0.15); }
+.fcard.hp { background:rgba(255,45,107,0.05); border:1px solid rgba(255,45,107,0.15); }
+.femi { font-size:20px; margin-bottom:6px; display:block; }
+.fcard h3 { font-family:'Bebas Neue',sans-serif; font-size:20px; line-height:1; letter-spacing:.02em; margin-bottom:5px; }
+.fcard.hero h3 { font-size:24px; color:var(--acid); } .fcard.cy h3 { color:var(--cyan); }
+.fcard.pu h3 { color:var(--purple); } .fcard.or h3 { color:var(--orange); } .fcard.hp h3 { color:var(--hot); }
+.fcard p { font-size:10px; color:rgba(240,240,240,0.52); line-height:1.45; }
+.ftags { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+.ftag { font-family:'Space Mono',monospace; font-size:8px; letter-spacing:.06em; border-radius:3px; padding:2px 6px; text-transform:uppercase; background:rgba(200,255,0,0.1); color:var(--acid); border:1px solid rgba(200,255,0,0.2); }
+.fbn { font-family:'Bebas Neue',sans-serif; font-size:64px; line-height:.85; color:rgba(200,255,0,0.1); position:absolute; bottom:-6px; right:10px; pointer-events:none; user-select:none; }
+.scl { position:absolute; inset:0; background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.07) 3px,rgba(0,0,0,0.07) 4px); pointer-events:none; border-radius:inherit; }
+
+/* ━━━ AUDIENCE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.aud { margin:14px 48px 0; }
+.agrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.ac { border-radius:10px; padding:14px; border:1px solid rgba(255,255,255,0.07); background:var(--bg2); }
+.ac:nth-child(1) { border-top:2px solid var(--acid); } .ac:nth-child(2) { border-top:2px solid var(--hot); } .ac:nth-child(3) { border-top:2px solid var(--cyan); }
+.ac .av { font-size:20px; margin-bottom:6px; display:block; }
+.ac h4 { font-family:'Bebas Neue',sans-serif; font-size:16px; color:var(--white); letter-spacing:.03em; margin-bottom:3px; }
+.ac .ar { font-family:'Space Mono',monospace; font-size:8px; letter-spacing:.1em; text-transform:uppercase; margin-bottom:6px; }
+.ac:nth-child(1) .ar { color:var(--acid); } .ac:nth-child(2) .ar { color:var(--hot); } .ac:nth-child(3) .ar { color:var(--cyan); }
+.ac p { font-size:9.5px; color:rgba(240,240,240,0.48); line-height:1.45; }
+.aq { margin-top:8px; padding:6px 10px; border-radius:7px; font-size:9.5px; font-style:italic; color:rgba(240,240,240,0.62); line-height:1.4; }
+.ac:nth-child(1) .aq { background:rgba(200,255,0,0.06); border-left:2px solid var(--acid); }
+.ac:nth-child(2) .aq { background:rgba(255,45,107,0.06); border-left:2px solid var(--hot); }
+.ac:nth-child(3) .aq { background:rgba(0,245,255,0.06); border-left:2px solid var(--cyan); }
+
+/* ━━━ PRICING ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.pricing { margin:14px 48px 0; }
+.pgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.pcard { border-radius:10px; border:1px solid rgba(255,255,255,0.07); background:var(--bg3); overflow:hidden; }
+.pcard.feat { border-color:var(--acid); background:rgba(200,255,0,0.04); }
+.pcard.feat::before { content:'MOST POPULAR'; display:block; text-align:center; background:var(--acid); color:var(--bg); font-family:'Space Mono',monospace; font-size:7.5px; font-weight:700; letter-spacing:.1em; padding:3px; }
+.pi { padding:12px 14px; }
+.ptname { font-family:'Bebas Neue',sans-serif; font-size:16px; letter-spacing:.05em; color:var(--white); margin-bottom:3px; }
+.pamt { font-family:'Bebas Neue',sans-serif; font-size:28px; line-height:1; margin-bottom:1px; }
+.pcard:nth-child(1) .pamt { color:var(--muted); } .pcard.feat .pamt { color:var(--acid); }
+.pcard:nth-child(3) .pamt { color:var(--cyan); } .pcard:nth-child(4) .pamt { color:var(--purple); }
+.pcyc { font-family:'Space Mono',monospace; font-size:7.5px; color:var(--muted); letter-spacing:.08em; margin-bottom:8px; }
+.pfeat { list-style:none; border-top:1px solid rgba(255,255,255,0.06); padding-top:8px; }
+.pfeat li { font-size:9.5px; color:rgba(240,240,240,0.48); padding:2px 0; display:flex; align-items:flex-start; gap:6px; line-height:1.3; }
+.pfeat li::before { content:'—'; opacity:.3; flex-shrink:0; }
+.pcard.feat .pfeat li::before { content:'✓'; color:var(--acid); opacity:1; }
+.pcard.feat .pfeat li { color:rgba(240,240,240,0.68); }
+
+/* ━━━ MARQUEE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.mq { margin:12px 0 0; border-top:1px solid rgba(255,255,255,0.06); border-bottom:1px solid rgba(255,255,255,0.06); background:rgba(200,255,0,0.03); padding:8px 0; overflow:hidden; white-space:nowrap; }
+.mqi { display:inline-flex; gap:0; animation:mq 20s linear infinite; }
+@keyframes mq { 0%{transform:translateX(0)} 100%{transform:translateX(-50%)} }
+.mitem { display:inline-flex; align-items:center; gap:14px; padding:0 28px; font-family:'Space Mono',monospace; font-size:9px; letter-spacing:.07em; color:var(--muted); text-transform:uppercase; }
+.dot { width:4px; height:4px; border-radius:50%; background:var(--acid); flex-shrink:0; }
+.dot.h { background:var(--hot); } .dot.c { background:var(--cyan); } .dot.p { background:var(--purple); }
+
+/* ━━━ FOOTER ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.footer { padding:12px 48px 16px; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px; }
+.fl h3 { font-family:'Bebas Neue',sans-serif; font-size:24px; color:var(--white); letter-spacing:.03em; line-height:1; margin-bottom:3px; }
+.fl h3 span { color:var(--acid); }
+.fl p { font-size:9px; color:var(--muted); font-family:'Space Mono',monospace; letter-spacing:.05em; }
+.fc2 { text-align:center; }
+.fc2 a { display:block; text-decoration:none; }
+.qrbox { background:var(--bg3); border:1px solid rgba(200,255,0,0.25); border-radius:9px; padding:6px; display:inline-block; margin:0 auto 5px; }
+.qrbox img { width:60px; height:60px; display:block; border-radius:5px; image-rendering:pixelated; }
+.fc2 p { font-family:'Space Mono',monospace; font-size:7.5px; color:var(--muted); letter-spacing:.06em; text-transform:uppercase; }
+.fc2 a.gl { font-family:'Space Mono',monospace; font-size:7.5px; color:var(--acid); letter-spacing:.05em; text-decoration:none; opacity:.7; display:block; margin-top:2px; }
+.fr { text-align:right; }
+.cta { display:inline-block; background:var(--acid); color:var(--bg); font-family:'Bebas Neue',sans-serif; font-size:16px; letter-spacing:.08em; padding:8px 20px; border-radius:7px; text-decoration:none; margin-bottom:6px; }
+.fr p { font-family:'Space Mono',monospace; font-size:8px; color:var(--muted); letter-spacing:.06em; text-transform:uppercase; line-height:1.4; }
+</style>
+</head>
+<body>
+
+<button class="screen-btn" onclick="window.print()">⬇ Save as PDF / Print A3</button>
+<div class="screen-hint">
+  Chrome → Ctrl+P → Save as PDF → Paper: A3 → Margins: None → ✅ Background graphics → Save
+</div>
+
+<div class="shell">
+<div class="inner">
+
+  <div class="bgl">ML</div>
+  <div class="b1 blob"></div><div class="b2 blob"></div><div class="b3 blob"></div><div class="b4 blob"></div>
+
+  <div class="hdr layer">
+    <div>
+      <div class="logo-pill"><div class="logo-ring"><span></span></div><p>MarketLab AI</p></div>
+      <div class="sub-tag">Synthetic Consumer Market Simulation</div>
+    </div>
+    <div class="badges">
+      <div class="badge live">● AI-POWERED</div>
+      <div class="badge">INDIA / SEA / GLOBAL</div>
+      <div class="badge">EARLY ACCESS</div>
+    </div>
+  </div>
+
+  <div class="hero layer">
+    <div class="overline">Stop guessing. Start simulating.</div>
+    <div class="headline">
+      <div>YOUR MARKET,</div>
+      <div><span class="ac">BEFORE</span> YOU</div>
+      <div><span class="sk">ENTER</span> <span class="ht">IT.</span></div>
+    </div>
+    <p class="sub">Run <strong>thousands of AI-powered consumers</strong> through your product — in 2 minutes, for $9. No agencies. No guesswork. No $25,000 research studies that take 8 weeks.</p>
+    <div class="tech-row">
+      <span class="tb ts">TypeScript</span><span class="tb tr">React</span><span class="tb te">Express</span>
+      <span class="tb tn">Next.js</span><span class="tb th">Llama 3.1 · Cerebras</span><span class="tb ta">Anthropic Claude</span>
+    </div>
+  </div>
+
+  <div class="stats layer">
+    <div class="sc"><div class="sn">2 MIN</div><div class="sl">Full simulation<br>time to insight</div></div>
+    <div class="sc"><div class="sn">$25K</div><div class="sl">What Nielsen charges<br>for the same answer</div></div>
+    <div class="sc"><div class="sn">10K+</div><div class="sl">Synthetic AI agents<br>per simulation run</div></div>
+    <div class="sc"><div class="sn">9</div><div class="sl">Business model types<br>B2B · SaaS · D2C · more</div></div>
+  </div>
+
+  <div class="split layer">
+    <div class="pp">
+      <div class="plabel">The brutal reality</div>
+      <ul class="plist">
+        <li>90% of startups fail citing "no market need" — an answer they could have found before spending ₹50 lakhs</li>
+        <li>Traditional market research costs $15K–$40K and takes 6–8 weeks. Built for Fortune 500, not founders</li>
+        <li>Surveys are biased. Focus groups lie. Your friends say it's great. None of that is real signal.</li>
+        <li>By the time you know it's not working, you've burned your runway and your best 18 months</li>
+      </ul>
+      <div class="pcallout">
+        <div class="cbig">90%</div>
+        <div class="cdesc">of startups that fail say "no market need" was the reason. The answer was <em>knowable</em> before they launched.</div>
+      </div>
+    </div>
+    <div class="sp">
+      <div class="plabel">What MarketLab does instead</div>
+      <ul class="flist">
+        <li>Spawn 5,000–10,000 AI consumers with real psychology, income levels, and social networks for your target market</li>
+        <li>Run your product through their decision-making process across 12–24 months of simulated time</li>
+        <li>Get COGS-adjusted revenue forecasts, adoption curves, payback period, and dominant buyer archetypes</li>
+        <li>Receive 3 specific, cheap experiments to validate before spending real budget</li>
+      </ul>
+      <div class="fcallout">
+        <div class="cbig">$9</div>
+        <div class="cdesc">per month for unlimited simulations. That's <em>0.2% the cost</em> of one Nielsen study — results in 2 minutes.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="how layer">
+    <div class="shdr"><span class="snum">01</span><h2>HOW IT WORKS</h2><div class="sline"></div></div>
+    <div class="flow">
+      <div class="fconn"></div>
+      <div class="fc"><div class="ficon">✍️</div><div class="fnum">1</div><h4>Describe</h4><p>Product, demographic, geography in plain English. No forms. Just talk.</p></div>
+      <div class="fc"><div class="ficon">🧠</div><div class="fnum">2</div><h4>AI Extracts</h4><p>LLM deep-dives into demographic — pricing psychology, switching friction, buying triggers.</p></div>
+      <div class="fc"><div class="ficon">👥</div><div class="fnum">3</div><h4>Agents Spawn</h4><p>Thousands of synthetic consumers generated with income, risk tolerance, and social graph.</p></div>
+      <div class="fc"><div class="ficon">⚡</div><div class="fnum">4</div><h4>Simulate</h4><p>Behavioral loop runs month-by-month. LLM adjusts decisions per archetype. WoM spreads.</p></div>
+      <div class="fc"><div class="ficon">📊</div><div class="fnum">5</div><h4>Report</h4><p>Revenue curves, GTM recommendations, 3 experiments with named channels and budgets.</p></div>
+    </div>
+  </div>
+
+  <div class="feats layer">
+    <div class="shdr"><span class="snum">02</span><h2>WHAT YOU GET</h2><div class="sline"></div></div>
+    <div class="fgrid">
+      <div class="fcard hero">
+        <div class="scl"></div>
+        <span class="femi">🎯</span>
+        <h3>Multi-Model Simulation</h3>
+        <p style="position:relative;z-index:1">Run D2C, SaaS, B2B, Marketplace, Restaurant, Franchise, Subscription Box, B2B2C, and Offline Retail simultaneously. The AI consolidates overlapping models and tells you which one fits your buyer.</p>
+        <div class="ftags" style="position:relative;z-index:1">
+          <span class="ftag">D2C</span><span class="ftag">SaaS</span><span class="ftag">B2B</span>
+          <span class="ftag">Marketplace</span><span class="ftag">Restaurant</span><span class="ftag">Franchise</span>
+          <span class="ftag">Sub Box</span><span class="ftag">B2B2C</span><span class="ftag">Offline Retail</span>
+        </div>
+        <div class="fbn">9×</div>
+      </div>
+      <div class="fcard cy"><span class="femi">💰</span><h3>AI Capital Allocation</h3><p>Enter total budget + runway. AI splits across marketing, engineering, sales, ops, and buffer based on your exact model combination.</p></div>
+      <div class="fcard pu"><span class="femi">🔍</span><h3>Competitor Intelligence</h3><p>Type what buyers use today. AI finds real companies matching your price tier, geography, and category — with actual pricing data.</p></div>
+      <div class="fcard or"><span class="femi">📍</span><h3>Geography-Native</h3><p>CPMs, income distributions, and buying psychology calibrated per geography. India, SEA, US, EU — not averaged into meaninglessness.</p></div>
+      <div class="fcard hp"><span class="femi">🧬</span><h3>Deep Demographic Intel</h3><p>Free-text demographic analyzed for price anchoring, switching friction, digital maturity, and key rejection reasons before a single agent spawns.</p></div>
+    </div>
+  </div>
+
+  <div class="aud layer">
+    <div class="shdr"><span class="snum">03</span><h2>WHO IS IT FOR</h2><div class="sline"></div></div>
+    <div class="agrid">
+      <div class="ac"><span class="av">🚀</span><h4>First-Time Founders</h4><div class="ar">Pre-launch · Ideation</div><p>You have a product idea and $0 to validate it. Run the simulation before writing a single line of code. Know your CAC, payback period, and dominant objection upfront.</p><div class="aq">"I simulated 3 price points before our beta. The $99 price point killed conversion — exactly what the sim predicted."</div></div>
+      <div class="ac"><span class="av">📈</span><h4>Growth Teams</h4><div class="ar">Series A–B · Scale</div><p>Spending ₹5L/month on ads and not sure which channel wins. Simulate the channel mix before burning budget. Multi-channel reach multipliers modelled precisely.</p><div class="aq">"Replaced one $15,000 research sprint with a simulation. Directionally identical. Took 4 minutes."</div></div>
+      <div class="ac"><span class="av">🏗️</span><h4>Product Builders</h4><div class="ar">PMs · Strategists · Agencies</div><p>Need to justify pricing and positioning decisions to stakeholders. Simulation outputs are concrete, numbered, archetype-level. Walk into the board meeting with data.</p><div class="aq">"The archetype breakdown showed our 'reluctant but curious' segment was 34% of the market."</div></div>
+    </div>
+  </div>
+
+  <div class="pricing layer">
+    <div class="shdr"><span class="snum">04</span><h2>PRICING</h2><div class="sline"></div></div>
+    <div class="pgrid">
+      <div class="pcard"><div class="pi"><div class="ptname">Free</div><div class="pamt">$0</div><div class="pcyc">/ lifetime</div><ul class="pfeat"><li>5 simulations total</li><li>Core results dashboard</li><li>Basic strategic summary</li><li>Word-of-mouth entry</li></ul></div></div>
+      <div class="pcard feat"><div class="pi"><div class="ptname">Solo</div><div class="pamt">$9</div><div class="pcyc">/ month</div><ul class="pfeat"><li>Unlimited simulations</li><li>Multi-model comparison</li><li>Channel split module</li><li>Full strategic report</li><li>PDF export</li></ul></div></div>
+      <div class="pcard"><div class="pi"><div class="ptname">Growth</div><div class="pamt">$49</div><div class="pcyc">/ month</div><ul class="pfeat"><li>Everything in Solo</li><li>Competitive intelligence</li><li>Brand strategy module</li><li>Scenario modelling</li><li>3 team seats</li></ul></div></div>
+      <div class="pcard"><div class="pi"><div class="ptname">Enterprise</div><div class="pamt">$99+</div><div class="pcyc">/ month</div><ul class="pfeat"><li>API access</li><li>Custom model training</li><li>White-label option</li><li>SLA + dedicated AM</li></ul></div></div>
+    </div>
+  </div>
+
+  <div class="mq layer">
+    <div class="mqi">
+      <span class="mitem"><span class="dot"></span>LLM-POWERED BEHAVIORAL LOOPS</span>
+      <span class="mitem"><span class="dot h"></span>5,000–10,000 SYNTHETIC AGENTS</span>
+      <span class="mitem"><span class="dot c"></span>GEOGRAPHY-NATIVE PRICING INTELLIGENCE</span>
+      <span class="mitem"><span class="dot p"></span>9 BUSINESS MODEL TYPES</span>
+      <span class="mitem"><span class="dot"></span>COGS-ADJUSTED UNIT ECONOMICS</span>
+      <span class="mitem"><span class="dot h"></span>RESULTS IN UNDER 2 MINUTES</span>
+      <span class="mitem"><span class="dot c"></span>INDIA · SEA · US · EU</span>
+      <span class="mitem"><span class="dot p"></span>REAL COMPETITOR INTELLIGENCE</span>
+      <span class="mitem"><span class="dot"></span>LLM-POWERED BEHAVIORAL LOOPS</span>
+      <span class="mitem"><span class="dot h"></span>5,000–10,000 SYNTHETIC AGENTS</span>
+      <span class="mitem"><span class="dot c"></span>GEOGRAPHY-NATIVE PRICING INTELLIGENCE</span>
+      <span class="mitem"><span class="dot p"></span>9 BUSINESS MODEL TYPES</span>
+      <span class="mitem"><span class="dot"></span>COGS-ADJUSTED UNIT ECONOMICS</span>
+      <span class="mitem"><span class="dot h"></span>RESULTS IN UNDER 2 MINUTES</span>
+      <span class="mitem"><span class="dot c"></span>INDIA · SEA · US · EU</span>
+      <span class="mitem"><span class="dot p"></span>REAL COMPETITOR INTELLIGENCE</span>
+    </div>
+  </div>
+
+  <div class="footer layer">
+    <div class="fl">
+      <h3>MARKET<span>LAB</span> AI</h3>
+      <p>github.com/DJ-Joshi11/MarketLabAI</p>
+      <p style="margin-top:3px;font-size:8px;color:rgba(90,90,122,0.45)">TypeScript · Express · Next.js · Llama 3.1 · Anthropic Claude</p>
+    </div>
+    <div class="fc2">
+      <a href="https://github.com/DJ-Joshi11/MarketLabAI" target="_blank">
+        <div class="qrbox">
+          <img src="data:image/png;base64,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" alt="Scan to open GitHub repo"/>
+        </div>
+      </a>
+      <p>Scan to view on GitHub</p>
+      <a href="https://github.com/DJ-Joshi11/MarketLabAI" class="gl">github.com/DJ-Joshi11/MarketLabAI</a>
+    </div>
+    <div class="fr">
+      <a href="https://github.com/DJ-Joshi11/MarketLabAI" class="cta">VIEW ON GITHUB →</a>
+      <p>5 free simulations · No credit card · 2 minutes</p>
+      <p style="margin-top:2px;color:rgba(90,90,122,0.45)">The market already has an opinion about your product.</p>
+      <p style="color:rgba(90,90,122,0.45)">You should hear it before you launch.</p>
+    </div>
+  </div>
+
+</div></div><script>
+window.addEventListener('beforeprint', function() {
+  document.querySelectorAll('.mqi').forEach(function(el) {
+    el.style.animation = 'none';
+    el.style.transform = 'translateX(0)';
+  });
+});
+window.addEventListener('afterprint', function() {
+  document.querySelectorAll('.mqi').forEach(function(el) {
+    el.style.animation = '';
+    el.style.transform = '';
+  });
+});
+</script>
+</body>
+</html>
